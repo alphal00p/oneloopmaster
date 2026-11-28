@@ -194,6 +194,78 @@ fn light_like_legs_against_heavy_masses() {
     }
 }
 
+/// `point` with its propagators in the order `order`: `p1²` sits between the
+/// first two masses, `p2²` between the last two, `p3²` between the first and
+/// the last.
+fn relabel(point: &Point, order: [usize; 3]) -> Point {
+    let invariant = |i: usize, j: usize| match (i.min(j), i.max(j)) {
+        (0, 1) => point[0],
+        (1, 2) => point[1],
+        _ => point[2],
+    };
+    [
+        invariant(order[0], order[1]),
+        invariant(order[1], order[2]),
+        invariant(order[0], order[2]),
+        point[3 + order[0]],
+        point[3 + order[1]],
+        point[3 + order[2]],
+        point[6],
+    ]
+}
+
+/// Where the series declines through its shell limit (three masses in one
+/// cluster, at a high precision), the general expression takes every `ρ`, and
+/// its loss keeps growing with `log2(1/ρ)`. With the extra precision capped
+/// at twice the working precision, `C0(1.79108e-246, 0, 0; 7724.8, 10186,
+/// 8667)` was exactly 0 at 512 bits, and `C0(0, 0, 2e-156; 8000, 17600,
+/// 12000)` −7.8e84 at 256 bits for −4.1e-5 (review of #33).
+#[test]
+fn masses_where_the_series_declines_at_every_rho() {
+    let clusters: [([f64; 3], f64); 2] = [
+        ([7724.8, 10186.0, 8667.0], 1.79108e-246),
+        ([8000.0, 12000.0, 17600.0], 2e-156),
+    ];
+    let orders = [
+        [0usize, 1, 2],
+        [0, 2, 1],
+        [1, 0, 2],
+        [1, 2, 0],
+        [2, 0, 1],
+        [2, 1, 0],
+    ];
+    let mut reference_evaluator = evaluator(REFERENCE_BITS, false);
+    let mut evaluators: Vec<NativeEvaluator<Float>> = [128u32, 256, 512, 1024]
+        .iter()
+        .map(|&bits| evaluator(bits, true))
+        .collect();
+    for (masses, invariant) in clusters {
+        for scale in [1e100, 1e40, 1.0, 1e-40] {
+            let point: Point = [
+                (invariant * scale, 0.0),
+                (0.0, 0.0),
+                (0.0, 0.0),
+                (masses[0], 0.0),
+                (masses[1], 0.0),
+                (masses[2], 0.0),
+                (8000.0, 0.0),
+            ];
+            for order in orders {
+                let point = relabel(&point, order);
+                let reference = evaluate(&mut reference_evaluator, &point);
+                for evaluator in &mut evaluators {
+                    let bits = evaluator.binary_precision();
+                    let lost = lost(&evaluate(evaluator, &point), &reference, bits);
+                    assert!(
+                        lost <= LOST_BITS,
+                        "{point:?}: {lost:.1} of {bits} bits lost"
+                    );
+                }
+            }
+        }
+    }
+}
+
 /// The precision a point takes depends on the point alone: its value does not
 /// change with the points evaluated before it.
 #[test]

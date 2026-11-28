@@ -135,7 +135,8 @@ const WIDE_SERIES_BITS: u32 = 16;
 /// `ρ = 1e-30`, 3.0 times at `1e-16` and 9.7 times at `1e-8`).
 #[cfg(feature = "generated-evaluators")]
 const WIDE_SERIES_ORDERS: usize = 4;
-/// Where the series needs more orders, the general expression runs with
+/// Where the series declines (more orders, or more shells than its limit),
+/// the general expression runs with
 /// `WIDE_LOSS_FACTOR log2(1/ρ) + WIDE_MARGIN_BITS` more bits: it loses up to
 /// about `2.5 log2(1/ρ)` bits there, whatever the precision (two light-like
 /// legs, or one massless propagator and two equal masses).
@@ -386,15 +387,17 @@ impl<T: NativeFloat> NativeEvaluator<T> {
     /// precision (112 bits of 256 at `ρ ≈ 2e-17`), so evaluate
     /// - the momentum series with [`WIDE_SERIES_BITS`] more bits, where it
     ///   reaches its tolerance by order [`WIDE_SERIES_ORDERS`] (about
-    ///   `log2(1/ρ) ≥ (bits + 23) / 5`);
-    /// - otherwise the evaluator's kernels with `3 log2(1/ρ) + 16` more bits,
-    ///   below about `0.6 (bits + 23) + 16` (at most twice the working
-    ///   precision more where the series declines a smaller `ρ`),
+    ///   `log2(1/ρ) ≥ (bits + 23) / 5`) within its shell limit;
+    /// - otherwise the evaluator's kernels with `3 log2(1/ρ) + 16` more bits:
+    ///   below about `0.6 (bits + 23) + 16` where only the order limit stops
+    ///   the series, more where its shell limit does (a mass cluster at a
+    ///   high precision, such as `(7724.8, 10186, 8667)` at 512 bits),
     ///
     /// each at that precision rounded up to a multiple of 64 bits, so that the
     /// value depends on the point alone, and rounded once to the working
-    /// precision. `None` for every other point and where the wide value is not
-    /// finite (the evaluator's kernels and their repair then decide).
+    /// precision. The wide evaluators take this evaluator's kernel settings on
+    /// every call. `None` for every other point and where the wide value is
+    /// not finite (the evaluator's kernels and their repair then decide).
     fn wide_c0_values(&mut self, input: &[C<T>]) -> Option<[C<T>; 3]> {
         if self.family != ScalarIntegral::C0 || T::FIXED_BITS.is_some() || !self.small_momentum {
             return None;
@@ -447,9 +450,12 @@ impl<T: NativeFloat> NativeEvaluator<T> {
         if !lost.is_finite() {
             return None;
         }
-        let extra = ((WIDE_LOSS_FACTOR * lost).ceil() as u64 + u64::from(WIDE_MARGIN_BITS))
-            .min(2 * u64::from(bits));
-        let wide = up(extra as u32);
+        // Not capped: where the series declines a smaller `ρ` (its shell
+        // limit), the loss grows with `log2(1/ρ)` whatever the precision.
+        let extra =
+            u32::try_from((WIDE_LOSS_FACTOR * lost).ceil() as u64 + u64::from(WIDE_MARGIN_BITS))
+                .ok()?;
+        let wide = bits.checked_add(extra)?.checked_next_multiple_of(64)?;
         let index = match self
             .wide_c0
             .iter()
@@ -457,19 +463,19 @@ impl<T: NativeFloat> NativeEvaluator<T> {
         {
             Some(index) => index,
             None => {
-                let mut evaluator =
+                let evaluator =
                     NativeEvaluator::<T>::with_binary_precision(ScalarIntegral::C0, wide).ok()?;
-                // The same kernels as this evaluator's (see the setters).
-                evaluator.handwritten = self.handwritten;
-                evaluator.massless_c0 = self.massless_c0;
-                evaluator.gram_c0 = self.gram_c0;
-                evaluator.negative_kallen_c0 = self.negative_kallen_c0;
-                evaluator.small_momentum = self.small_momentum;
                 self.wide_c0.push((wide, Box::new(evaluator)));
                 self.wide_c0.len() - 1
             }
         };
-        let evaluator = &self.wide_c0[index].1;
+        let evaluator = &mut self.wide_c0[index].1;
+        // The same kernels as this evaluator's (see the setters).
+        evaluator.handwritten = self.handwritten;
+        evaluator.massless_c0 = self.massless_c0;
+        evaluator.gram_c0 = self.gram_c0;
+        evaluator.negative_kallen_c0 = self.negative_kallen_c0;
+        evaluator.small_momentum = self.small_momentum;
         // The kernels alone: no pole selection and no repair at that precision.
         round(evaluator.family_values(&widen(&point, wide)))
     }
