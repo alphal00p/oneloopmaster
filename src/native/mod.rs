@@ -118,7 +118,32 @@ pub struct NativeEvaluator<T: NativeFloat> {
     /// Binary64 D0: the double-double evaluator of the points next to a
     /// two-particle threshold ([`d0_next_to_threshold`]), built on first use.
     threshold_d0: Option<Box<NativeEvaluator<symbolica::domains::float::DoubleFloat>>>,
+    /// `Float` C0: the evaluators at raised precisions (bits) of the points
+    /// with small external invariants (`wide_c0_values`), built on first use.
+    wide_c0: Vec<(u32, Box<NativeEvaluator<T>>)>,
 }
+
+/// `Float` C0 at small external invariants (`NativeEvaluator::wide_c0_values`):
+/// the momentum series runs with this many more bits than the working
+/// precision, and to `2^-(bits + 4 + WIDE_SERIES_BITS)` relative (its residues
+/// lose a few units of their precision).
+#[cfg(feature = "generated-evaluators")]
+const WIDE_SERIES_BITS: u32 = 16;
+/// The highest order of the `Float` series: in `Float` its orders cost more
+/// than the general expression at a raised precision (at 256 bits, with up to
+/// twelve orders, the series cost 1.15 times the general expression at
+/// `ρ = 1e-30`, 3.0 times at `1e-16` and 9.7 times at `1e-8`).
+#[cfg(feature = "generated-evaluators")]
+const WIDE_SERIES_ORDERS: usize = 4;
+/// Where the series declines (more orders, or more shells than its limit),
+/// the general expression runs with
+/// `WIDE_LOSS_FACTOR log2(1/ρ) + WIDE_MARGIN_BITS` more bits: it loses up to
+/// about `2.5 log2(1/ρ)` bits there, whatever the precision (two light-like
+/// legs, or one massless propagator and two equal masses).
+#[cfg(feature = "generated-evaluators")]
+const WIDE_LOSS_FACTOR: f64 = 3.0;
+#[cfg(feature = "generated-evaluators")]
+const WIDE_MARGIN_BITS: u32 = 16;
 
 #[cfg(feature = "generated-evaluators")]
 impl<T: NativeFloat> NativeEvaluator<T> {
@@ -167,6 +192,7 @@ impl<T: NativeFloat> NativeEvaluator<T> {
             },
             small_momentum: true,
             threshold_d0: None,
+            wide_c0: Vec::new(),
         })
     }
 
@@ -260,7 +286,9 @@ impl<T: NativeFloat> NativeEvaluator<T> {
     }
 
     fn evaluate_row(&mut self, input: &[C<T>], output: &mut [C<T>]) {
-        let threshold = self.threshold_values(input);
+        let threshold = self
+            .threshold_values(input)
+            .or_else(|| self.wide_c0_values(input));
         let input = if T::FIXED_BITS.is_some() {
             input
         } else {
@@ -353,6 +381,105 @@ impl<T: NativeFloat> NativeEvaluator<T> {
         (&rounded as &dyn Any).downcast_ref::<[C<T>; 3]>().cloned()
     }
 
+    /// A `Float` C0 point with small external invariants, `0 < ρ ≤ 1/16` in
+    /// the series' domain (`small_momentum_c0::momentum_ratio`): the general
+    /// expression loses about `2 log2(1/ρ)` bits there whatever the working
+    /// precision (112 bits of 256 at `ρ ≈ 2e-17`), so evaluate
+    /// - the momentum series with [`WIDE_SERIES_BITS`] more bits, where it
+    ///   reaches its tolerance by order [`WIDE_SERIES_ORDERS`] (about
+    ///   `log2(1/ρ) ≥ (bits + 23) / 5`) within its shell limit;
+    /// - otherwise the evaluator's kernels with `3 log2(1/ρ) + 16` more bits:
+    ///   below about `0.6 (bits + 23) + 16` where only the order limit stops
+    ///   the series, more where its shell limit does (a mass cluster at a
+    ///   high precision, such as `(7724.8, 10186, 8667)` at 512 bits),
+    ///
+    /// each at that precision rounded up to a multiple of 64 bits, so that the
+    /// value depends on the point alone, and rounded once to the working
+    /// precision. The wide evaluators take this evaluator's kernel settings on
+    /// every call. `None` for every other point and where the wide value is
+    /// not finite (the evaluator's kernels and their repair then decide).
+    fn wide_c0_values(&mut self, input: &[C<T>]) -> Option<[C<T>; 3]> {
+        if self.family != ScalarIntegral::C0 || T::FIXED_BITS.is_some() || !self.small_momentum {
+            return None;
+        }
+        let bits = self.bits;
+        let point: Vec<C<T>> = input
+            .iter()
+            .map(|z| C::new(z.re.at_precision(bits), z.im.at_precision(bits)))
+            .collect();
+        let rho = small_momentum_c0::momentum_ratio(&point)?;
+        let sixteenth = rho.one() / rho.from_i64(16);
+        // NaN or above 1/16: none.
+        let beyond = rho
+            .partial_cmp(&sixteenth)
+            .is_none_or(|order| order.is_gt());
+        if rho.is_zero() || beyond {
+            return None;
+        }
+        let widen = |point: &[C<T>], wide: u32| -> Vec<C<T>> {
+            point
+                .iter()
+                .map(|z| C::new(z.re.at_precision(wide), z.im.at_precision(wide)))
+                .collect()
+        };
+        let round = |values: [C<T>; 3]| -> Option<[C<T>; 3]> {
+            values
+                .iter()
+                .all(|z| z.re.is_finite() && z.im.is_finite())
+                .then(|| values.map(|z| C::new(z.re.at_precision(bits), z.im.at_precision(bits))))
+        };
+        let up = |extra: u32| (bits + extra).div_ceil(64) * 64;
+        // The series first.
+        let wide = up(WIDE_SERIES_BITS);
+        let wide_point = widen(&point, wide);
+        let half = T::zero_at(wide).one() / T::zero_at(wide).from_i64(2);
+        let tolerance =
+            (0..bits + 4 + WIDE_SERIES_BITS).fold(T::zero_at(wide).one(), |acc, _| acc * &half);
+        if let Some(finite) = small_momentum_c0::series(&wide_point, &tolerance, WIDE_SERIES_ORDERS)
+        {
+            let mut values = simple::zeros(&wide_point[0].re);
+            values[0] = finite;
+            if let Some(values) = round(values) {
+                return Some(values);
+            }
+        }
+        // The general expression with its loss covered: log2(1/ρ) from ln ρ
+        // (finite where ρ itself is below binary64's range).
+        let log_rho = log(&C::new(rho.clone(), rho.zero())).re.to_f64();
+        let lost = -log_rho / core::f64::consts::LN_2;
+        if !lost.is_finite() {
+            return None;
+        }
+        // Not capped: where the series declines a smaller `ρ` (its shell
+        // limit), the loss grows with `log2(1/ρ)` whatever the precision.
+        let extra =
+            u32::try_from((WIDE_LOSS_FACTOR * lost).ceil() as u64 + u64::from(WIDE_MARGIN_BITS))
+                .ok()?;
+        let wide = bits.checked_add(extra)?.checked_next_multiple_of(64)?;
+        let index = match self
+            .wide_c0
+            .iter()
+            .position(|(precision, _)| *precision == wide)
+        {
+            Some(index) => index,
+            None => {
+                let evaluator =
+                    NativeEvaluator::<T>::with_binary_precision(ScalarIntegral::C0, wide).ok()?;
+                self.wide_c0.push((wide, Box::new(evaluator)));
+                self.wide_c0.len() - 1
+            }
+        };
+        let evaluator = &mut self.wide_c0[index].1;
+        // The same kernels as this evaluator's (see the setters).
+        evaluator.handwritten = self.handwritten;
+        evaluator.massless_c0 = self.massless_c0;
+        evaluator.gram_c0 = self.gram_c0;
+        evaluator.negative_kallen_c0 = self.negative_kallen_c0;
+        evaluator.small_momentum = self.small_momentum;
+        // The kernels alone: no pole selection and no repair at that precision.
+        round(evaluator.family_values(&widen(&point, wide)))
+    }
+
     /// The family's kernels for one point (no repair).
     fn family_values(&self, input: &[C<T>]) -> [C<T>; 3] {
         match self.family {
@@ -431,8 +558,9 @@ impl<T: NativeFloat> NativeEvaluator<T> {
     /// C0 for small external invariants (binary64 and double-double): the
     /// general expression cancels like `max(m²)/|p²|` there, so evaluate the
     /// cancellation-free momentum series of `small_momentum_c0` (finite part;
-    /// the integral has no poles in its domain). `Float` keeps the general
-    /// expression, whose working precision absorbs the loss.
+    /// the integral has no poles in its domain). `Float` takes such points at
+    /// a raised precision before its kernels (`wide_c0_values`): its working
+    /// precision alone does not absorb the loss, which does not depend on it.
     fn small_momentum_c0(&self, input: &[C<T>]) -> Option<[C<T>; 3]> {
         if !self.small_momentum || T::FIXED_BITS.is_none() {
             return None;

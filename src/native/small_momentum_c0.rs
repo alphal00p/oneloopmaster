@@ -955,7 +955,9 @@ impl<T: NativeFloat> Series<'_, T> {
 /// The value is the series `C0 = −Σ_n ∫ dA Qⁿ / Dⁿ⁺¹` over the
 /// Feynman-parameter triangle (`D = Σ x_i m_i²`, `Q = Σ_{i<j} x_i x_j s_ij`).
 /// It is returned only where
-/// - the carrier is binary64 or double-double (`Float` returns `None`);
+/// - the carrier is binary64 or double-double (`Float` returns `None`; the
+///   `Float` evaluator takes the same series at a raised working precision,
+///   see `NativeEvaluator`);
 /// - at most one squared mass is zero and the others have `Re m² > 0` (either
 ///   sign of `Im m²`: the evaluator rejects `Im m² > 0` before calling this);
 /// - the invariants are real;
@@ -973,11 +975,19 @@ impl<T: NativeFloat> Series<'_, T> {
 /// only its remaining bits, which limits double-double to about 1e-19
 /// relative there.
 pub fn c0_small_momentum<T: NativeFloat>(input: &[C<T>], tolerance: &T) -> Option<C<T>> {
-    if input.len() < 6 || T::FIXED_BITS.is_none() {
+    T::FIXED_BITS?;
+    series(input, tolerance, MAX_ORDER)
+}
+
+/// The series parameter `ρ = Σ_{i<j} |s_ij| / (Re m_i² + Re m_j²)` of a C0
+/// point in the series' mass and invariant domain (at most one zero squared
+/// mass, `Re m² > 0` otherwise, real invariants), or `None` outside it. `ρ`
+/// may be zero (all invariants zero) or above the series' `1/16`.
+pub(crate) fn momentum_ratio<T: NativeFloat>(input: &[C<T>]) -> Option<T> {
+    if input.len() < 6 {
         return None;
     }
-    let prototype = &input[0].re;
-    let zero_real = prototype.zero();
+    let zero_real = input[0].re.zero();
     let is_zero = |z: &C<T>| z.re.is_zero() && z.im.is_zero();
     // The domain first, from the unscaled inputs (ρ is scale-invariant).
     let masses = [&input[3], &input[4], &input[5]];
@@ -1006,10 +1016,26 @@ pub fn c0_small_momentum<T: NativeFloat>(input: &[C<T>], tolerance: &T) -> Optio
             rho = rho + size / (masses[i].re.clone() + &masses[j].re);
         }
     }
+    Some(rho)
+}
+
+/// [`c0_small_momentum`] on any carrier, with at most `max_order` orders (at most
+/// [`MAX_ORDER`]): the `Float` evaluator takes it at a raised working precision
+/// where few orders reach its tolerance (`NativeEvaluator::wide_c0_values`).
+pub(crate) fn series<T: NativeFloat>(
+    input: &[C<T>],
+    tolerance: &T,
+    max_order: usize,
+) -> Option<C<T>> {
+    let rho = momentum_ratio(input)?;
+    let prototype = &input[0].re;
+    let zero_real = prototype.zero();
+    let is_zero = |z: &C<T>| z.re.is_zero() && z.im.is_zero();
+    let masses = [&input[3], &input[4], &input[5]];
     if !(rho <= constant(prototype, 1, 16)) {
         return None;
     }
-    let order = geometric_terms(&rho, tolerance, MAX_ORDER)?;
+    let order = geometric_terms(&rho, tolerance, max_order.min(MAX_ORDER))?;
 
     let largest = masses
         .iter()
