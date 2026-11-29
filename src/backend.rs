@@ -175,10 +175,18 @@ pub fn evaluate_batch_with_backend(
                 #[cfg(feature = "generated-evaluators")]
                 if family == ScalarIntegral::D0
                     && let Some(repaired) = crate::native::pseudo_triangle_d0(point)
-                        .or_else(|| crate::native::threshold_d0(point))
+                        .or_else(|| crate::native::threshold_rounded(family, point))
                 {
                     // A pseudo-threshold triangle, or next to a two-particle
                     // threshold, as on the other routes.
+                    values.clone_from_slice(&repaired);
+                    continue;
+                }
+                #[cfg(feature = "generated-evaluators")]
+                if matches!(family, ScalarIntegral::B0 | ScalarIntegral::C0)
+                    && let Some(repaired) = crate::native::threshold_rounded(family, point)
+                {
+                    // Next to a two-particle threshold, as on the other routes.
                     values.clone_from_slice(&repaired);
                     continue;
                 }

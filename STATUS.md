@@ -4,6 +4,98 @@ This page preserves the September 8 development snapshot. See the
 [Symbolica main migration report](SYMBOLICA_3_MIGRATION.md) for the current
 dependency setup and validation.
 
+## Binary64 B0 and C0 next to a two-particle threshold (2026-11-29)
+
+The review of TIRust's move to 870387c found binary64 rank-3 boxes next to a
+two-particle threshold no more accurate after #28: their D0 is now the
+reference rounded, but the triangles they pinch to are not. On 870387c the
+lower-point masters lose bits next to a threshold of a leg's two massive
+propagators on every binary64 route, against 256 bits:
+
+| master | worst binary64 |
+|---|---|
+| `B0((m_W + m_b)²; m_W², m_b²)` | 3.2e-8 |
+| `B0(4 m_t² (1 + 1e-15); m_t², m_t²)` | 4.0e-9 |
+| `C0(m_t², (m_W + m_b)², m_t²; m_t², m_W², m_b²)` | 2.9e-7 |
+| equal-mass pairs at `4 m²` beside a third mass (t t W, W W Z, b b Z) | 6.1e-9 |
+| `C0(4 m² (1 ± 1e-15), m², m²; m², m², 0)` (Coulomb, top and W) | 3.6e-2 |
+
+`DoubleFloat` is within 2.1e-25 of the references at every finite point of
+these scans.
+
+Masses are MadGraph's (`m_t = 173`, `m_W = 80.419002`, `m_Z = 91.188`,
+`m_b = 4.7`), squared in binary64. The kernels take `√λ` of a Källén function
+formed in binary64, or the r-functions of `k = a / (√m_i √m_j)` with
+`√(k² - 4)`, and lose about `u |a| / √|λ|`. In a scan of 3,480 triangles in
+ten mass patterns that was up to 2.9e-7 at a threshold, 9e-8 one part in 1e14
+from it and 1e-10 at 1e-9. A massless propagator between two legs on the shell
+of their massive neighbours loses about `u a² / |λ|` instead, from the Coulomb
+singularity of the finite part: 2.8e-3 at 1e-14, 3e-8 at 1e-9, 3e-11 at 1e-6.
+
+The fix: binary64 B0 and C0 points with a leg in D0's window (`Re a < 0` and
+`|λ| < 2^-12 |a|²`, `native::b0_next_to_threshold` and
+`native::c0_next_to_threshold`) take the native `DoubleFloat` kernels and are
+rounded once, on the native route (every kernel selection), at the SymJIT
+entry points and on the binary64 expression route, as D0 does. With the same
+window a box and the triangles and bubbles it pinches to switch together.
+Every other point is evaluated as before. Where `DoubleFloat` is not finite,
+the binary64 kernels decide. So they do at a Coulomb triangle exactly at its
+threshold (`native::c0_coulomb_at_threshold`: the third propagator exactly
+massless, the other legs exactly on shell, `λ` formed in `DoubleFloat`
+exactly zero), where `DoubleFloat` takes `√(k² - 4)` of a rounding error
+instead of zero and is finite and wrong for most masses (1.5e35 times the
+finite part off for 172.5, 9.3e33 for 4.7; not finite for 173 and
+80.419002). The binary64 expression route is right there for most masses, the
+native and SymJIT routes are not, as on 870387c.
+
+Checks:
+- `tests/b0_c0_normal_thresholds.rs`: bubbles in six mass pairs, the top
+  triangle at the W b threshold, equal-mass pairs beside a third mass and
+  Coulomb triangles, at their thresholds (but the Coulomb ones) and 1e-15,
+  1e-12, 1e-9 and 1e-6 away on both sides, on every binary64 route within
+  1e-15 of 256 bits. Equal masses next to a vanishing leg keep their binary64
+  kernels and stay within 1e-13. Coulomb triangles exactly at their threshold
+  (172.5 and 4.7, three labellings) keep the binary64 kernels: the expression
+  route within 1e-15 of 1024 bits on all three coefficients. On 870387c four
+  of the six tests fail; the sixth failed on this change's first commit,
+  847e756, which served `DoubleFloat` there (1.5e35 and 9.3e33 off).
+- `native::threshold_tests`: the B0 and C0 point tests keep pseudo-thresholds,
+  massless members, points 1e-4 away and masses with a width, and leave a
+  Coulomb triangle exactly at its threshold alone in every labelling, but not
+  one unit in the last place off it or with a leg off its shell.
+- Coulomb triangles exactly at their threshold, bit for bit on every route: 1,000
+  equal masses (27 physical, the rest random from 1e-3 to 3e2) and 200 pairs of
+  unequal integer masses, three labellings, 18,000 values. All are 870387c's;
+  `DoubleFloat` had changed 12,780 of them (2,241 of the 3,000 equal-mass and
+  315 of the 600 unequal labellings, on each route). One unit in the last
+  place below or above the threshold, and with a leg one unit off its shell,
+  the 54,000 values are 847e756's, and so are the 47,500 random values below.
+- Bit for bit against 870387c: 47,500 binary64 values of B0, C0 and D0 on
+  every route (native with three kernel selections, expressions, SymJIT), at
+  random points with legs at, next to and away from thresholds and
+  pseudo-thresholds, some masses with a width. Every value outside the window
+  is unchanged (17,735 B0 and 14,300 C0 values), and so is every D0 value
+  (7,500), whose test is the same.
+- TIRust (main 6f470e1 built against this branch): 728 binary64 rank-3 boxes
+  with MadGraph's options, seven mass patterns with `s` or a leg at
+  `(1 + δ)` times a threshold, `δ` from 0 to ±3e-5, two angles and four
+  cyclic labellings, against TIRust at 1024 bits on the same inputs. On
+  870387c, 257 of the 680 lanes TIRust serves directly were more than 1e-10
+  off, 52 more than 1e-8, the worst 1.4e-7. With this branch none is above
+  1e-10, and the worst is 2.0e-12. No lane changes its route or status.
+- Full release suite with `generated-evaluators`: 76 binaries, 344 passed,
+  4 failed, 8 ignored. The four failures are the pre-existing ones, with
+  failure output identical to 870387c's. `clippy` reports 870387c's 18
+  warnings for the library and none for the new test; `rustfmt` adds no hunk.
+- Cost: binary64 `NativeEvaluator` over the 495 C0 rows of
+  `tests/data/ninja_master_rows.txt` (none next to a threshold): 18,393
+  retired instructions per call against 18,303 (+0.5 %); over the 1,485 B0
+  points of their legs, 1,813 against 1,768 (+2.5 %). A point next to a
+  threshold costs a `DoubleFloat` evaluation: 13.6 times the instructions for
+  four C0 points (30 µs per call instead of 1.4 µs), 14.3 times for four B0
+  points (3.9 µs). The exact Coulomb threshold test runs only for a leg in
+  the window.
+
 ## Boxes with three massive lines pairwise at their pseudo-thresholds (2026-11-28)
 
 TIRust's replay of MadGraph's traces has 44 such boxes, in 72 calls at the
