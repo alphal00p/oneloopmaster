@@ -376,6 +376,39 @@ one. `tests/d0_normal_thresholds.rs` checks the onia boxes, their
 neighbourhoods and two three-mass boxes next to a channel threshold on every
 binary64 route against 256 bits (within 1e-15).
 
+## Binary64 B0 and C0 next to a two-particle threshold (`native::b0_next_to_threshold`, `native::c0_next_to_threshold`)
+
+The bubble and triangle kernels take the same square roots. The generated
+code takes `√λ` of a Källén function formed in binary64; the hand-written
+three-mass triangle takes the r-functions of `k` with `√(k² - 4)`. Next to the
+threshold of a leg's two massive propagators binary64 therefore loses about
+`u |a| / √|λ|` on every route:
+- B0 up to 3.2e-8 at the threshold of a W and a b quark, and 4e-9 one part in
+  1e15 from a top pair's;
+- C0 up to 2.9e-7 at the W b threshold of a top triangle,
+  `C0(m_t², (m_W + m_b)², m_t²; m_t², m_W², m_b²)`.
+
+A triangle with a massless propagator between two legs on the shell of their
+massive neighbours loses about `u a² / |λ|` instead, from the Coulomb
+singularity of its finite part: up to 3.6e-2 one part in 1e15 from the
+threshold, 3e-11 at 1e-6. `DoubleFloat` is exact at all these points (to
+2e-25).
+
+Binary64 B0 and C0 points with a leg in D0's window (`Re a < 0` and
+`|λ| < 2^-12 |a|²`) therefore take the native `DoubleFloat` kernels, rounded
+once, on the same three routes as D0 (at the SymJIT entry points after the
+prebuilt code). With the same window, a box next to a threshold and the
+triangles and bubbles it pinches to switch together. TIRust's tensor
+reduction combines them: with only D0 in double-double, the box tensors next
+to a threshold kept the lower-point masters' error. Where `DoubleFloat` is not
+finite (a Coulomb triangle exactly at its threshold on the native and SymJIT
+routes), the binary64 kernels decide, as before. The test costs about 45
+retired instructions per binary64 B0 call and 90 per C0 call. A point it
+takes costs a `DoubleFloat` evaluation, about 14 times a binary64 one in
+retired instructions. `tests/b0_c0_normal_thresholds.rs`
+checks bubbles, three triangle classes and their neighbourhoods on every
+binary64 route against 256 bits (within 1e-15).
+
 ## Four-mass boxes at a massive pair's pseudo-threshold (`box_integral::chart_pair`)
 
 At the pseudo-threshold `p = (√m_i - √m_j)²` of two massive propagators,

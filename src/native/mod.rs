@@ -115,9 +115,10 @@ pub struct NativeEvaluator<T: NativeFloat> {
     /// Relative accuracy target of the small-momentum B0 series (2^-(bits+4)).
     tolerance: T,
     small_momentum: bool,
-    /// Binary64 D0: the double-double evaluator of the points next to a
-    /// two-particle threshold ([`d0_next_to_threshold`]), built on first use.
-    threshold_d0: Option<Box<NativeEvaluator<symbolica::domains::float::DoubleFloat>>>,
+    /// Binary64 B0, C0 and D0: the double-double evaluator of this family for
+    /// the points next to a two-particle threshold ([`next_to_threshold`]), built
+    /// on first use.
+    threshold_wide: Option<Box<NativeEvaluator<symbolica::domains::float::DoubleFloat>>>,
     /// `Float` C0: the evaluators at raised precisions (bits) of the points
     /// with small external invariants (`wide_c0_values`), built on first use.
     wide_c0: Vec<(u32, Box<NativeEvaluator<T>>)>,
@@ -191,7 +192,7 @@ impl<T: NativeFloat> NativeEvaluator<T> {
                 (0..bits + 4).fold(T::zero_at(bits).one(), |acc, _| acc * &half)
             },
             small_momentum: true,
-            threshold_d0: None,
+            threshold_wide: None,
             wide_c0: Vec::new(),
         })
     }
@@ -351,33 +352,46 @@ impl<T: NativeFloat> NativeEvaluator<T> {
         }
     }
 
-    /// A binary64 D0 point next to a two-particle threshold
-    /// ([`d0_next_to_threshold`]): the double-double kernels' values, rounded
+    /// A binary64 B0, C0 or D0 point next to a two-particle threshold
+    /// ([`next_to_threshold`]): the double-double kernels' values, rounded
     /// once. `None` for every other point, and where double-double is not
     /// finite (the binary64 kernels and their repair then decide).
     fn threshold_values(&mut self, input: &[C<T>]) -> Option<[C<T>; 3]> {
         use core::any::Any;
         use symbolica::domains::float::DoubleFloat;
-        if self.family != ScalarIntegral::D0 || T::FIXED_BITS != Some(53) {
+        if T::FIXED_BITS != Some(53) {
             return None;
         }
-        let point: &[C<T>; 11] = input.try_into().ok()?;
-        let point = (point as &dyn Any).downcast_ref::<[C<f64>; 11]>()?;
-        if !d0_next_to_threshold(point) {
+        let point: &[C<f64>] = match self.family {
+            ScalarIntegral::B0 => {
+                let point: &[C<T>; 4] = input.try_into().ok()?;
+                (point as &dyn Any).downcast_ref::<[C<f64>; 4]>()?
+            }
+            ScalarIntegral::C0 => {
+                let point: &[C<T>; 7] = input.try_into().ok()?;
+                (point as &dyn Any).downcast_ref::<[C<f64>; 7]>()?
+            }
+            ScalarIntegral::D0 => {
+                let point: &[C<T>; 11] = input.try_into().ok()?;
+                (point as &dyn Any).downcast_ref::<[C<f64>; 11]>()?
+            }
+            _ => return None,
+        };
+        if !next_to_threshold(self.family, point) {
             return None;
         }
-        if self.threshold_d0.is_none() {
-            let wide = NativeEvaluator::<DoubleFloat>::new(ScalarIntegral::D0).ok()?;
-            self.threshold_d0 = Some(Box::new(wide));
+        if self.threshold_wide.is_none() {
+            let wide = NativeEvaluator::<DoubleFloat>::new(self.family).ok()?;
+            self.threshold_wide = Some(Box::new(wide));
         }
-        let wide = self.threshold_d0.as_mut()?;
+        let wide = self.threshold_wide.as_mut()?;
         // The same kernels as this evaluator's (see the setters).
         wide.handwritten = self.handwritten;
         wide.massless_c0 = self.massless_c0;
         wide.gram_c0 = self.gram_c0;
         wide.negative_kallen_c0 = self.negative_kallen_c0;
         wide.small_momentum = self.small_momentum;
-        let rounded = wide_d0(wide, point)?;
+        let rounded = wide_values(wide, point)?;
         (&rounded as &dyn Any).downcast_ref::<[C<T>; 3]>().cloned()
     }
 
@@ -603,53 +617,107 @@ pub(crate) fn soft_box_d0(point: &[C<f64>]) -> Option<[C<f64>; 3]> {
     handwritten::soft_box::d0_any_labelling(point, &handwritten::Constants::new(&0.0))
 }
 
-/// Whether a binary64 D0 point has an invariant next to the two-particle
-/// threshold `p = (√m_i + √m_j)²` of the two massive propagators it joins: with
+/// Whether the binary64 invariant `p` is next to the two-particle threshold
+/// `p = (√m_i + √m_j)²` of the two massive propagators it joins: with
 /// `a = m_i + m_j - p` (squared masses), `Re a < 0` and the Källén function
 /// `λ = a² - 4 m_i m_j` below `2^-12 |a|²` (`p` within about 6e-5 of the
-/// threshold, relatively). The pairs are the legs `p1..p4` and the channels
-/// `s12, s23` with the propagators they join.
+/// threshold, relatively).
 ///
-/// The sector formulas take the masses' square roots (`k = a / (√m_i √m_j)`
-/// and `√(k² - 4)`, or the contour's edge discriminants), so next to a
-/// threshold the binary64 kernels lose about `2^-53 |a| / √|λ|`, and the
-/// three-mass sectors about `2^-53 a² / |λ|`; at a threshold of masses
-/// without exact square roots `√(k² - 4)` is `√(2^-53)` instead of zero. Two
-/// onia at threshold (two quark pairs of mass² 2.78515625 at P/2 each, exact
-/// in binary64) had boxes 5.3e-9 and 4.0e-9 off at their exact thresholds,
-/// 5e-10 one part in 1e15 off them, 2e-11 at 1e-12. Double-double is exact
-/// there (to 3e-32). Pseudo-thresholds (`Re a > 0`, among them equal masses
-/// at `p = 0`) are not singular on the physical sheet, and binary64 keeps them
-/// (within 2.4e-13 in the same scan).
+/// The kernels take the masses' square roots (`k = a / (√m_i √m_j)` and
+/// `√(k² - 4)`, or the contour's edge discriminants), or `√λ` itself, so next
+/// to a threshold binary64 loses about `2^-53 |a| / √|λ|`, and up to
+/// `2^-53 a² / |λ|` in some sectors; at a threshold of masses without exact
+/// square roots `√(k² - 4)` is `√(2^-53)` instead of zero. Pseudo-thresholds
+/// (`Re a > 0`, among them equal masses at `p = 0`) are not singular on the
+/// physical sheet, and binary64 keeps them.
+#[cfg(feature = "generated-evaluators")]
+fn pair_next_to_threshold(p: C<f64>, mi: C<f64>, mj: C<f64>) -> bool {
+    let zero = |z: C<f64>| z.re == 0.0 && z.im == 0.0;
+    if zero(mi) || zero(mj) {
+        return false;
+    }
+    let (are, aim) = (mi.re + mj.re - p.re, mi.im + mj.im - p.im);
+    if are >= 0.0 {
+        return false;
+    }
+    let (mre, mim) = (mi.re * mj.re - mi.im * mj.im, mi.re * mj.im + mi.im * mj.re);
+    let (lre, lim) = (are * are - aim * aim - 4.0 * mre, 2.0 * are * aim - 4.0 * mim);
+    let a2 = are * are + aim * aim;
+    // |λ|² < 2^-24 |a|⁴
+    lre * lre + lim * lim < a2 * a2 * (1.0 / 16_777_216.0)
+}
+
+/// Whether a binary64 D0 point has an invariant next to the two-particle
+/// threshold of the two massive propagators it joins
+/// ([`pair_next_to_threshold`]). The pairs are the legs `p1..p4` and the
+/// channels `s12, s23` with the propagators they join.
+///
+/// Two onia at threshold (two quark pairs of mass² 2.78515625 at P/2 each,
+/// exact in binary64) had boxes 5.3e-9 and 4.0e-9 off at their exact
+/// thresholds, 5e-10 one part in 1e15 off them, 2e-11 at 1e-12; the
+/// three-mass sectors lose about `2^-53 a² / |λ|`. Double-double is exact
+/// there (to 3e-32). Binary64 keeps pseudo-thresholds within 2.4e-13 in the
+/// same scan.
 #[cfg(feature = "generated-evaluators")]
 fn d0_next_to_threshold(point: &[C<f64>; 11]) -> bool {
     // (invariant, propagator i, propagator j)
     const PAIRS: [(usize, usize, usize); 6] =
         [(0, 0, 1), (1, 1, 2), (2, 2, 3), (3, 3, 0), (4, 0, 2), (5, 1, 3)];
-    PAIRS.iter().any(|&(k, i, j)| {
-        let (mi, mj, p) = (point[6 + i], point[6 + j], point[k]);
-        let zero = |z: C<f64>| z.re == 0.0 && z.im == 0.0;
-        if zero(mi) || zero(mj) {
-            return false;
-        }
-        let (are, aim) = (mi.re + mj.re - p.re, mi.im + mj.im - p.im);
-        if are >= 0.0 {
-            return false;
-        }
-        let (mre, mim) = (mi.re * mj.re - mi.im * mj.im, mi.re * mj.im + mi.im * mj.re);
-        let (lre, lim) = (are * are - aim * aim - 4.0 * mre, 2.0 * are * aim - 4.0 * mim);
-        let a2 = are * are + aim * aim;
-        // |λ|² < 2^-24 |a|⁴
-        lre * lre + lim * lim < a2 * a2 * (1.0 / 16_777_216.0)
-    })
+    PAIRS
+        .iter()
+        .any(|&(k, i, j)| pair_next_to_threshold(point[k], point[6 + i], point[6 + j]))
 }
 
-/// The double-double D0 kernels' values at a binary64 point, rounded once;
+/// Whether a binary64 C0 point has a leg next to the two-particle threshold
+/// of the two massive propagators it joins ([`pair_next_to_threshold`]): the
+/// leg `p_k` joins the propagators `k` and `k + 1` (mod 3).
+///
+/// Binary64 loses about `2^-53 |a| / √|λ|` there on every route, up to 2.9e-7
+/// at the threshold of a W and a b quark (`C0(m_t², (m_W + m_b)², m_t²;
+/// m_t², m_W², m_b²)`), and about `2^-53 a² / |λ|` where a massless
+/// propagator joins two legs on the shell of their massive neighbours (the
+/// Coulomb singularity of the finite part: up to 3.6e-2 off one part in 1e15
+/// from the threshold). Double-double is exact there (to 2e-25).
+#[cfg(feature = "generated-evaluators")]
+fn c0_next_to_threshold(point: &[C<f64>; 7]) -> bool {
+    // (leg, propagator i, propagator j)
+    const PAIRS: [(usize, usize, usize); 3] = [(0, 0, 1), (1, 1, 2), (2, 2, 0)];
+    PAIRS
+        .iter()
+        .any(|&(k, i, j)| pair_next_to_threshold(point[k], point[3 + i], point[3 + j]))
+}
+
+/// Whether a binary64 B0 point `[p², m1², m2², μ²]` is next to the threshold
+/// of its two massive propagators ([`pair_next_to_threshold`]).
+///
+/// The generated code takes `√λ` of `λ` formed in binary64 and loses about
+/// `2^-53 |a| / √|λ|` there on every route: up to 3.2e-8 at the threshold of
+/// a W and a b quark, 4e-9 one part in 1e15 from a top pair's. Double-double is
+/// exact there (to 3e-31).
+#[cfg(feature = "generated-evaluators")]
+fn b0_next_to_threshold(point: &[C<f64>; 4]) -> bool {
+    pair_next_to_threshold(point[0], point[1], point[2])
+}
+
+/// Whether a binary64 point of `family` is next to a two-particle threshold
+/// ([`b0_next_to_threshold`], [`c0_next_to_threshold`],
+/// [`d0_next_to_threshold`]); `false` for the other families.
+#[cfg(feature = "generated-evaluators")]
+fn next_to_threshold(family: ScalarIntegral, point: &[C<f64>]) -> bool {
+    match family {
+        ScalarIntegral::B0 => point.try_into().is_ok_and(b0_next_to_threshold),
+        ScalarIntegral::C0 => point.try_into().is_ok_and(c0_next_to_threshold),
+        ScalarIntegral::D0 => point.try_into().is_ok_and(d0_next_to_threshold),
+        _ => false,
+    }
+}
+
+/// The double-double kernels' values at a binary64 point, rounded once;
 /// `None` where they are not finite.
 #[cfg(feature = "generated-evaluators")]
-fn wide_d0(
+fn wide_values(
     wide: &NativeEvaluator<symbolica::domains::float::DoubleFloat>,
-    point: &[C<f64>; 11],
+    point: &[C<f64>],
 ) -> Option<[C<f64>; 3]> {
     use symbolica::domains::float::{DoubleFloat, RealLike};
     let lifted: Vec<C<DoubleFloat>> =
@@ -658,27 +726,35 @@ fn wide_d0(
     rounded.iter().all(|z| z.re.is_finite() && z.im.is_finite()).then_some(rounded)
 }
 
-/// A binary64 D0 point next to a two-particle threshold
-/// ([`d0_next_to_threshold`]), for the SymJIT and expression entry points: the
+/// A binary64 B0, C0 or D0 point next to a two-particle threshold
+/// ([`next_to_threshold`]), for the SymJIT and expression entry points: the
 /// native double-double kernels' values, rounded once. `None` for every other
 /// point.
 #[cfg(feature = "generated-evaluators")]
-pub(crate) fn threshold_d0(point: &[C<f64>]) -> Option<[C<f64>; 3]> {
+pub(crate) fn threshold_rounded(family: ScalarIntegral, point: &[C<f64>]) -> Option<[C<f64>; 3]> {
     use std::cell::RefCell;
     use symbolica::domains::float::DoubleFloat;
     thread_local! {
-        static WIDE: RefCell<Option<NativeEvaluator<DoubleFloat>>> = const { RefCell::new(None) };
+        /// The double-double B0, C0 and D0 evaluators.
+        static WIDE: RefCell<[Option<NativeEvaluator<DoubleFloat>>; 3]> =
+            const { RefCell::new([None, None, None]) };
     }
-    let point: &[C<f64>; 11] = point.try_into().ok()?;
-    if !d0_next_to_threshold(point) {
+    let index = match family {
+        ScalarIntegral::B0 => 0,
+        ScalarIntegral::C0 => 1,
+        ScalarIntegral::D0 => 2,
+        _ => return None,
+    };
+    if !next_to_threshold(family, point) {
         return None;
     }
     WIDE.with(|cell| {
         let mut wide = cell.borrow_mut();
+        let wide = &mut wide[index];
         if wide.is_none() {
-            *wide = Some(NativeEvaluator::new(ScalarIntegral::D0).ok()?);
+            *wide = Some(NativeEvaluator::new(family).ok()?);
         }
-        wide_d0(wide.as_ref()?, point)
+        wide_values(wide.as_ref()?, point)
     })
 }
 
@@ -838,8 +914,42 @@ mod complex_mass_tests {
 
 #[cfg(all(test, feature = "generated-evaluators"))]
 mod threshold_tests {
-    use super::d0_next_to_threshold;
+    use super::{b0_next_to_threshold, c0_next_to_threshold, d0_next_to_threshold};
     use symbolica::domains::float::Complex;
+
+    /// B0 `[p², m1², m2², μ²]` and the C0 legs, which join the propagators
+    /// (1, 2), (2, 3) and (3, 1); as for D0, not pseudo-thresholds, a massless
+    /// member, a point 1e-4 away or a mass with a width.
+    #[test]
+    fn b0_c0_normal_thresholds_of_massive_pairs() {
+        const M: f64 = 2.78515625;
+        let b0 = |p: f64, m1: f64, m2: f64| [p, m1, m2, 4.0].map(|x| Complex::new(x, 0.0));
+        assert!(b0_next_to_threshold(&b0(4.0 * M, M, M)));
+        assert!(b0_next_to_threshold(&b0(9.0 * (1.0 - 1e-9), 4.0, 1.0)));
+        assert!(!b0_next_to_threshold(&b0(4.0 * M * (1.0 + 1e-4), M, M)));
+        assert!(!b0_next_to_threshold(&b0(0.0, M, M)));
+        assert!(!b0_next_to_threshold(&b0(1.0, 4.0, 1.0)));
+        assert!(!b0_next_to_threshold(&b0(M, M, 0.0)));
+        let mut wide = b0(4.0 * M, M, M);
+        wide[2].im = -0.1;
+        assert!(!b0_next_to_threshold(&wide));
+        let c0 = |p: [f64; 3], m: [f64; 3]| {
+            [p[0], p[1], p[2], m[0], m[1], m[2], 4.0].map(|x| Complex::new(x, 0.0))
+        };
+        assert!(c0_next_to_threshold(&c0([4.0 * M, -3.0, 7.5], [M, M, 1.0])));
+        let near = 4.0 * M * (1.0 + 1e-9);
+        assert!(c0_next_to_threshold(&c0([-3.0, near, 7.5], [1.0, M, M])));
+        assert!(c0_next_to_threshold(&c0([-3.0, 7.5, 9.0], [4.0, 1.0, 1.0])));
+        let away = 4.0 * M * (1.0 - 1e-4);
+        assert!(!c0_next_to_threshold(&c0([away, -3.0, 7.5], [M, M, 1.0])));
+        assert!(!c0_next_to_threshold(&c0([0.0, -3.0, 7.5], [M, M, 1.0])));
+        let unpaired = c0([4.0 * M, -3.0, 7.5], [M, 1.0, M]);
+        assert!(!c0_next_to_threshold(&unpaired));
+        assert!(!c0_next_to_threshold(&c0([M, -3.0, 7.5], [M, 0.0, 1.0])));
+        let mut wide = c0([4.0 * M, -3.0, 7.5], [M, M, 1.0]);
+        wide[4].im = -0.1;
+        assert!(!c0_next_to_threshold(&wide));
+    }
 
     fn point(values: [f64; 11]) -> [Complex<f64>; 11] {
         values.map(|x| Complex::new(x, 0.0))

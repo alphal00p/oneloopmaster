@@ -318,6 +318,9 @@ impl ScalarEvaluator {
         if self.family == ScalarIntegral::D0 {
             soft_boxes(input, output);
         }
+        if matches!(self.family, ScalarIntegral::B0 | ScalarIntegral::C0) {
+            threshold_rows(self.family, input, output);
+        }
         Ok(())
     }
 
@@ -339,6 +342,9 @@ impl ScalarEvaluator {
         self.evaluator.evaluate_batch(args, output, rows)?;
         if self.family == ScalarIntegral::D0 {
             soft_boxes(input, output);
+        }
+        if matches!(self.family, ScalarIntegral::B0 | ScalarIntegral::C0) {
+            threshold_rows(self.family, input, output);
         }
         Ok(())
     }
@@ -380,15 +386,15 @@ impl ScalarEvaluator {
 /// the double root `r = 1`. Rows with three massive propagators pairwise at
 /// their pseudo-thresholds take the native closed form
 /// (`native::pseudo_triangle_d0`), rows next to a two-particle threshold the
-/// native double-double kernels, rounded (`native::threshold_d0`), and rows
-/// with four real masses and a massive pair at its pseudo-threshold the
+/// native double-double kernels, rounded (`native::threshold_rounded`), and
+/// rows with four real masses and a massive pair at its pseudo-threshold the
 /// native kernels (`native::pseudo_threshold_d0`).
 fn soft_boxes(input: &[C], output: &mut [C]) {
     #[cfg(feature = "generated-evaluators")]
     for (point, values) in input.chunks_exact(11).zip(output.chunks_exact_mut(3)) {
         let repaired = crate::native::soft_box_d0(point)
             .or_else(|| crate::native::pseudo_triangle_d0(point))
-            .or_else(|| crate::native::threshold_d0(point))
+            .or_else(|| crate::native::threshold_rounded(ScalarIntegral::D0, point))
             .or_else(|| crate::native::pseudo_threshold_d0(point));
         if let Some(repaired) = repaired {
             values.clone_from_slice(&repaired);
@@ -396,6 +402,23 @@ fn soft_boxes(input: &[C], output: &mut [C]) {
     }
     #[cfg(not(feature = "generated-evaluators"))]
     let _ = (input, output);
+}
+
+/// B0 and C0 rows (`input` row-major, `output` three coefficients per row)
+/// next to a two-particle threshold take the native double-double kernels,
+/// rounded (`native::threshold_rounded`), as on the other routes.
+fn threshold_rows(family: ScalarIntegral, input: &[C], output: &mut [C]) {
+    #[cfg(feature = "generated-evaluators")]
+    for (point, values) in input
+        .chunks_exact(family.arity())
+        .zip(output.chunks_exact_mut(3))
+    {
+        if let Some(repaired) = crate::native::threshold_rounded(family, point) {
+            values.clone_from_slice(&repaired);
+        }
+    }
+    #[cfg(not(feature = "generated-evaluators"))]
+    let _ = (family, input, output);
 }
 
 #[cfg(feature = "prebuilt")]
