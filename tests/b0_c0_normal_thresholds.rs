@@ -171,8 +171,8 @@ fn equal_mass_pairs_at_their_threshold_in_binary64() {
 /// `C0(4 m² (1 + r), m², m²; m², m², 0)`, the Coulomb singularity of the
 /// finite part. Binary64 was up to 3.6e-2 off one part in 1e15 from the
 /// threshold, 3.1e-5 at 1e-12 and 3e-11 at 1e-6 (about `2^-53 a² / |λ|`). Now
-/// within 1e-15. At the threshold itself the native and SymJIT routes are not
-/// finite, in binary64 and double-double alike, and the point is left out.
+/// within 1e-15. The threshold itself keeps the binary64 kernels
+/// (`coulomb_triangles_exactly_at_their_threshold_keep_binary64`).
 #[test]
 fn coulomb_triangles_next_to_their_threshold_in_binary64() {
     on_stack(|| {
@@ -181,6 +181,65 @@ fn coulomb_triangles_next_to_their_threshold_in_binary64() {
             points.extend(neighbourhood(&[4.0 * m, m, m, m, m, 0.0, m], 0, true));
         }
         check(ScalarIntegral::C0, &points, 1e-15);
+    });
+}
+
+/// A Coulomb triangle exactly at its threshold, `C0(4 m², m², m²; m², m², 0)`
+/// with `4 m²` exact in binary64, in its three labellings: the binary64
+/// kernels decide (`native::c0_coulomb_at_threshold`). The `DoubleFloat`
+/// kernels take `√(k² - 4)` of a rounding error there instead of zero, and for
+/// these masses are finite and wrong: 1.5e35 times the finite part off for
+/// 172.5 and 9.3e33 for 4.7, the pole off too. With them every binary64 route
+/// was that far off; the expression route is within 1e-15 of 1024 bits again,
+/// as on 870387c. The native and SymJIT routes are not right there, as on
+/// 870387c, and are not checked. (173 and 80.419002 do not show the problem:
+/// `DoubleFloat` is not finite for them.)
+#[test]
+fn coulomb_triangles_exactly_at_their_threshold_keep_binary64() {
+    on_stack(|| {
+        let family = ScalarIntegral::C0;
+        let bits = 1024;
+        let mut precise = NativeEvaluator::<Float>::with_binary_precision(family, bits).unwrap();
+        let mut failures = Vec::new();
+        for mass in [172.5f64, 4.7] {
+            let m = mass * mass;
+            for point in [
+                [4.0 * m, m, m, m, m, 0.0, m],
+                [m, 4.0 * m, m, 0.0, m, m, m],
+                [m, m, 4.0 * m, m, 0.0, m, m],
+            ] {
+                let high: Vec<Complex<Float>> = point
+                    .iter()
+                    .map(|&x| Complex::new(Float::with_val(bits, x), Float::new(bits)))
+                    .collect();
+                let mut exact = vec![Complex::new(Float::new(bits), Float::new(bits)); 3];
+                precise.evaluate(&high, &mut exact).unwrap();
+                let exact: Vec<C> = exact
+                    .iter()
+                    .map(|z| C::new(z.re.to_f64(), z.im.to_f64()))
+                    .collect();
+                let input: Vec<C> = point.iter().map(|&x| C::new(x, 0.0)).collect();
+                let mut output = [C::new(f64::NAN, f64::NAN); 3];
+                evaluate_with_backend(family, &input, &mut output, EvaluationBackend::Expression)
+                    .unwrap();
+                let scale = exact.iter().map(|z| z.re.hypot(z.im)).fold(0.0, f64::max);
+                let error = output
+                    .iter()
+                    .zip(&exact)
+                    .map(|(value, exact)| (value.re - exact.re).hypot(value.im - exact.im) / scale)
+                    .fold(0.0, |worst: f64, error| {
+                        if error.is_nan() {
+                            f64::INFINITY
+                        } else {
+                            worst.max(error)
+                        }
+                    });
+                if error > 1e-15 {
+                    failures.push((mass, point, error, output));
+                }
+            }
+        }
+        assert!(failures.is_empty(), "{failures:#?}");
     });
 }
 

@@ -677,14 +677,54 @@ fn d0_next_to_threshold(point: &[C<f64>; 11]) -> bool {
 /// m_t², m_W², m_b²)`), and about `2^-53 a² / |λ|` where a massless
 /// propagator joins two legs on the shell of their massive neighbours (the
 /// Coulomb singularity of the finite part: up to 3.6e-2 off one part in 1e15
-/// from the threshold). Double-double is exact there (to 2e-25).
+/// from the threshold). Double-double is exact there (to 2e-25), but not at
+/// such a triangle's threshold itself ([`c0_coulomb_at_threshold`]), which
+/// keeps the binary64 kernels.
 #[cfg(feature = "generated-evaluators")]
 fn c0_next_to_threshold(point: &[C<f64>; 7]) -> bool {
     // (leg, propagator i, propagator j)
     const PAIRS: [(usize, usize, usize); 3] = [(0, 0, 1), (1, 1, 2), (2, 2, 0)];
-    PAIRS
-        .iter()
-        .any(|&(k, i, j)| pair_next_to_threshold(point[k], point[3 + i], point[3 + j]))
+    PAIRS.iter().any(|&(k, i, j)| {
+        pair_next_to_threshold(point[k], point[3 + i], point[3 + j])
+            && !c0_coulomb_at_threshold(point, k)
+    })
+}
+
+/// Whether the C0 leg `p_k`, which joins the propagators `k` and `k + 1`
+/// (mod 3), is a Coulomb triangle's leg exactly at its threshold: the third
+/// propagator exactly massless, the other two legs exactly on the shell of
+/// their massive neighbours, and the leg's Källén function `λ`, formed in
+/// `DoubleFloat`, exactly zero.
+///
+/// The finite part is finite there (`1/m²` at `μ² = m²` for equal masses,
+/// with the pole `-1/(2 m²)`), but the `DoubleFloat` kernels take `√(k² - 4)`
+/// of a rounding error instead of zero: for most masses they are finite and
+/// wrong, by up to 3e35 times the finite part (1.5e35 for 172.5, 9.3e33 for
+/// 4.7), and for the others not finite (173, 80.419002). Such a leg keeps the
+/// binary64 kernels, whose expression route is right there for most masses.
+#[cfg(feature = "generated-evaluators")]
+fn c0_coulomb_at_threshold(point: &[C<f64>; 7], k: usize) -> bool {
+    use symbolica::domains::float::DoubleFloat;
+    let (i, j, third) = (k, (k + 1) % 3, (k + 2) % 3);
+    let (mi, mj) = (point[3 + i], point[3 + j]);
+    let same = |a: C<f64>, b: C<f64>| a.re == b.re && a.im == b.im;
+    // The leg p_j joins the propagators j and third, the leg p_third joins
+    // third and i.
+    if !same(point[3 + third], C::new(0.0, 0.0)) || !same(point[j], mj) || !same(point[third], mi) {
+        return false;
+    }
+    let d = DoubleFloat::from;
+    let (are, aim) = (
+        d(mi.re) + d(mj.re) - d(point[k].re),
+        d(mi.im) + d(mj.im) - d(point[k].im),
+    );
+    let (mre, mim) = (
+        d(mi.re) * d(mj.re) - d(mi.im) * d(mj.im),
+        d(mi.re) * d(mj.im) + d(mi.im) * d(mj.re),
+    );
+    let lre = are * are - aim * aim - d(4.0) * mre;
+    let lim = d(2.0) * are * aim - d(4.0) * mim;
+    lre == d(0.0) && lim == d(0.0)
 }
 
 /// Whether a binary64 B0 point `[p², m1², m2², μ²]` is next to the threshold
@@ -949,6 +989,24 @@ mod threshold_tests {
         let mut wide = c0([4.0 * M, -3.0, 7.5], [M, M, 1.0]);
         wide[4].im = -0.1;
         assert!(!c0_next_to_threshold(&wide));
+        // A Coulomb triangle exactly at its threshold keeps binary64, in every
+        // labelling; one unit in the last place off it, or with a leg off its
+        // shell, it is in the window.
+        for m in [M, 172.5 * 172.5, 4.7 * 4.7] {
+            for k in 0..3 {
+                let mut p = [m; 3];
+                let mut masses = [m; 3];
+                p[k] = 4.0 * m;
+                masses[(k + 2) % 3] = 0.0;
+                assert!(!c0_next_to_threshold(&c0(p, masses)), "{m} {k}");
+                let mut off = p;
+                off[k] = f64::from_bits((4.0 * m).to_bits() - 1);
+                assert!(c0_next_to_threshold(&c0(off, masses)), "{m} {k}");
+                let mut shell = p;
+                shell[(k + 1) % 3] = m * (1.0 + 1e-15);
+                assert!(c0_next_to_threshold(&c0(shell, masses)), "{m} {k}");
+            }
+        }
     }
 
     fn point(values: [f64; 11]) -> [Complex<f64>; 11] {

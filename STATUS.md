@@ -38,9 +38,15 @@ The fix: binary64 B0 and C0 points with a leg in D0's window (`Re a < 0` and
 rounded once, on the native route (every kernel selection), at the SymJIT
 entry points and on the binary64 expression route, as D0 does. With the same
 window a box and the triangles and bubbles it pinches to switch together.
-Every other point is evaluated as before. Where `DoubleFloat` is not finite (a
-Coulomb triangle exactly at its threshold, on the native and SymJIT routes),
-the binary64 kernels decide.
+Every other point is evaluated as before. Where `DoubleFloat` is not finite,
+the binary64 kernels decide. So they do at a Coulomb triangle exactly at its
+threshold (`native::c0_coulomb_at_threshold`: the third propagator exactly
+massless, the other legs exactly on shell, `λ` formed in `DoubleFloat`
+exactly zero), where `DoubleFloat` takes `√(k² - 4)` of a rounding error
+instead of zero and is finite and wrong for most masses (1.5e35 times the
+finite part off for 172.5, 9.3e33 for 4.7; not finite for 173 and
+80.419002). The binary64 expression route is right there for most masses, the
+native and SymJIT routes are not, as on 870387c.
 
 Checks:
 - `tests/b0_c0_normal_thresholds.rs`: bubbles in six mass pairs, the top
@@ -48,14 +54,27 @@ Checks:
   Coulomb triangles, at their thresholds (but the Coulomb ones) and 1e-15,
   1e-12, 1e-9 and 1e-6 away on both sides, on every binary64 route within
   1e-15 of 256 bits. Equal masses next to a vanishing leg keep their binary64
-  kernels and stay within 1e-13. On 870387c four of the five tests fail.
+  kernels and stay within 1e-13. Coulomb triangles exactly at their threshold
+  (172.5 and 4.7, three labellings) keep the binary64 kernels: the expression
+  route within 1e-15 of 1024 bits on all three coefficients. On 870387c four
+  of the six tests fail; the sixth failed on this change's first commit,
+  847e756, which served `DoubleFloat` there (1.5e35 and 9.3e33 off).
 - `native::threshold_tests`: the B0 and C0 point tests keep pseudo-thresholds,
-  massless members, points 1e-4 away and masses with a width.
-- Bit for bit against 870387c: 47,499 binary64 values of B0, C0 and D0 on
+  massless members, points 1e-4 away and masses with a width, and leave a
+  Coulomb triangle exactly at its threshold alone in every labelling, but not
+  one unit in the last place off it or with a leg off its shell.
+- Coulomb triangles exactly at their threshold, bit for bit on every route: 1,000
+  equal masses (27 physical, the rest random from 1e-3 to 3e2) and 200 pairs of
+  unequal integer masses, three labellings, 18,000 values. All are 870387c's;
+  `DoubleFloat` had changed 12,780 of them (2,241 of the 3,000 equal-mass and
+  315 of the 600 unequal labellings, on each route). One unit in the last
+  place below or above the threshold, and with a leg one unit off its shell,
+  the 54,000 values are 847e756's, and so are the 47,500 random values below.
+- Bit for bit against 870387c: 47,500 binary64 values of B0, C0 and D0 on
   every route (native with three kernel selections, expressions, SymJIT), at
   random points with legs at, next to and away from thresholds and
   pseudo-thresholds, some masses with a width. Every value outside the window
-  is unchanged (17,734 B0 and 14,300 C0 values), and so is every D0 value
+  is unchanged (17,735 B0 and 14,300 C0 values), and so is every D0 value
   (7,500), whose test is the same.
 - TIRust (main 6f470e1 built against this branch): 728 binary64 rank-3 boxes
   with MadGraph's options, seven mass patterns with `s` or a leg at
@@ -74,7 +93,8 @@ Checks:
   points of their legs, 1,813 against 1,768 (+2.5 %). A point next to a
   threshold costs a `DoubleFloat` evaluation: 13.6 times the instructions for
   four C0 points (30 µs per call instead of 1.4 µs), 14.3 times for four B0
-  points (3.9 µs).
+  points (3.9 µs). The exact Coulomb threshold test runs only for a leg in
+  the window.
 
 ## Boxes with three massive lines pairwise at their pseudo-thresholds (2026-11-28)
 

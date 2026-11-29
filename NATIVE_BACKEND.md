@@ -401,13 +401,24 @@ prebuilt code). With the same window, a box next to a threshold and the
 triangles and bubbles it pinches to switch together. TIRust's tensor
 reduction combines them: with only D0 in double-double, the box tensors next
 to a threshold kept the lower-point masters' error. Where `DoubleFloat` is not
-finite (a Coulomb triangle exactly at its threshold on the native and SymJIT
-routes), the binary64 kernels decide, as before. The test costs about 45
+finite, the binary64 kernels decide, as before.
+
+A Coulomb triangle exactly at its threshold (the third propagator exactly
+massless, the other two legs exactly on shell, and `λ` formed in
+`DoubleFloat` exactly zero: `native::c0_coulomb_at_threshold`) keeps the
+binary64 kernels too. Its finite part is finite there (`1/m²` at `μ² = m²` for
+equal masses), but the `DoubleFloat` kernels take `√(k² - 4)` of a rounding
+error instead of zero and are finite and wrong for most masses: at
+`C0(4 m², m², m²; m², m², 0)` 1.5e35 times the finite part off for `m = 172.5`,
+9.3e33 for 4.7. For 173 and 80.419002 they are not finite. The binary64
+expression route is right there for most masses; the native and SymJIT
+routes are not, as before. The test costs about 45
 retired instructions per binary64 B0 call and 90 per C0 call. A point it
 takes costs a `DoubleFloat` evaluation, about 14 times a binary64 one in
 retired instructions. `tests/b0_c0_normal_thresholds.rs`
 checks bubbles, three triangle classes and their neighbourhoods on every
-binary64 route against 256 bits (within 1e-15).
+binary64 route against 256 bits (within 1e-15), and the Coulomb triangle
+exactly at its threshold on the expression route against 1024 bits.
 
 ## Four-mass boxes at a massive pair's pseudo-threshold (`box_integral::chart_pair`)
 
