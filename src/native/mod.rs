@@ -788,9 +788,11 @@ fn light_line_on_shell(p: C<f64>, ml: C<f64>, mj: C<f64>, scale2: f64, own_shell
 /// - with a charm quark at `|m_l| = 2.9e-6 S`, D0 8.5e-9.
 ///
 /// One unit in the last place of any input moved the electron boxes by at
-/// most 2.1e-12. Double-double is within 4e-21 at these points but one,
-/// where binary64 is 0.65 off and double-double 7.3e-10. At the other points
-/// of the same scans the native route was within 1.0e-10.
+/// most 2.1e-12. Double-double is within 4e-21 at the points of these scans
+/// but one, where binary64 is 0.65 off and double-double 7.3e-10; at higher
+/// energies (`S / m_e²` about 1e15) the review of #35 finds it up to 2.6e-3
+/// off, never worse than binary64. At the other points of the same scans the
+/// native route was within 1.0e-10.
 #[cfg(feature = "generated-evaluators")]
 fn regulated_by_light_mass(
     point: &[C<f64>],
@@ -819,8 +821,8 @@ fn regulated_by_light_mass(
 /// that a light mass regulates ([`regulated_by_light_mass`]): for B0 its leg,
 /// for C0 its legs and for D0 its legs and channels, with the propagators
 /// they join, as in [`next_to_threshold`]. A Coulomb triangle exactly at its
-/// threshold ([`c0_coulomb_at_threshold`]) is left out; `false` for the other
-/// families.
+/// threshold ([`c0_coulomb_at_threshold`]) and a box with fewer than two
+/// non-zero invariants are left out; `false` for the other families.
 #[cfg(feature = "generated-evaluators")]
 fn light_mass_regulated(family: ScalarIntegral, point: &[C<f64>]) -> bool {
     light_lines(family, point, false)
@@ -833,7 +835,10 @@ fn light_mass_regulated(family: ScalarIntegral, point: &[C<f64>]) -> bool {
 /// kernels do not: with an electron line beside a heavy one B0 was up to
 /// 2.6e-5 off (`B0(m_e²; m_t², m_e²)`) and C0 2.0e-3, with a muon line B0
 /// 7.2e-10 and C0 1.6e2 (SymJIT), the native route within 2.3e-12. Boxes kept
-/// 3.2e-11 there on every route.
+/// 3.2e-11 there on every route. The native route is not always right there:
+/// `C0(m_t², 0, m_t²; m_W², m_e², m_t²)` is wrong by a factor 3e5 on it (the
+/// review of #35), where the expression route moves from 2.5e-16 to the
+/// double-double value, 1.1e-10 off.
 #[cfg(feature = "generated-evaluators")]
 fn light_mass_on_generated_routes(family: ScalarIntegral, point: &[C<f64>]) -> bool {
     match family {
@@ -870,7 +875,18 @@ fn light_lines(family: ScalarIntegral, point: &[C<f64>], own_shell: bool) -> boo
             let Ok(point) = <&[C<f64>; 11]>::try_from(point) else {
                 return false;
             };
-            regulated_by_light_mass(point, 6, &PAIRS, own_shell) || d0_soft_light_lines(point)
+            // A box with fewer than two non-zero invariants keeps the binary64
+            // kernels: double-double is finite and wrong at part of them where
+            // binary64 is right (vacuum boxes, 314 of 1,139 in the review of
+            // #35, and a single leg between the two massive lines of a box
+            // with two massless ones, 120 of 250).
+            let nonzero = point[..6]
+                .iter()
+                .filter(|z| z.re != 0.0 || z.im != 0.0)
+                .count();
+            nonzero >= 2
+                && (regulated_by_light_mass(point, 6, &PAIRS, own_shell)
+                    || d0_soft_light_lines(point))
         }
         _ => false,
     }
@@ -937,7 +953,11 @@ fn takes_double_double(family: ScalarIntegral, point: &[C<f64>]) -> bool {
 }
 
 /// The double-double kernels' values at a binary64 point, rounded once;
-/// `None` where they are not finite.
+/// `None` where they are not finite, and for a D0 that is exactly zero: a few
+/// boxes with an exactly vanishing channel come out as zero in double-double
+/// (seven in 120,000 in the review of #35, e.g.
+/// `D0(m_μ², m_μ², m_t², m_t²; 0, -2.8e-7; m_τ², m_μ², m_t², m_t²)`, which is
+/// 2.49e-8), where the binary64 kernels are right.
 #[cfg(feature = "generated-evaluators")]
 fn wide_values(
     wide: &NativeEvaluator<symbolica::domains::float::DoubleFloat>,
@@ -947,7 +967,9 @@ fn wide_values(
     let lifted: Vec<C<DoubleFloat>> =
         point.iter().map(|z| C::new(DoubleFloat::from(z.re), DoubleFloat::from(z.im))).collect();
     let rounded = wide.family_values(&lifted).map(|z| C::new(z.re.to_f64(), z.im.to_f64()));
-    rounded.iter().all(|z| z.re.is_finite() && z.im.is_finite()).then_some(rounded)
+    let zero =
+        wide.family == ScalarIntegral::D0 && rounded.iter().all(|z| z.re == 0.0 && z.im == 0.0);
+    (!zero && rounded.iter().all(|z| z.re.is_finite() && z.im.is_finite())).then_some(rounded)
 }
 
 /// A binary64 B0, C0 or D0 point next to a two-particle threshold or at a
@@ -1260,6 +1282,12 @@ mod threshold_tests {
         let mut wide = point([mt, 1e4, 0.0, 2e4, 3e5, -1e3, me, mt, mt, mt, mt]);
         wide[7].im = -173.0 * 1.4;
         assert!(!light_mass_regulated(ScalarIntegral::D0, &wide));
+        // A box needs two non-zero invariants: not a vacuum box or a single
+        // leg, but the same box with a second one.
+        let mh = 125.0f64.powi(2);
+        assert!(!d0([0.0, 0.0, 0.0, 0.0, 0.0, 0.0, mmu, 0.0, 0.0, mh, mz]));
+        assert!(!d0([-5e3, 0.0, 0.0, 0.0, 0.0, 0.0, me, mt, 0.0, 0.0, mt]));
+        assert!(d0([-5e3, 0.0, 0.0, 0.0, 1e3, 0.0, me, mt, 0.0, 0.0, mt]));
         let c0 = |values: [f64; 7]| {
             light_mass_regulated(ScalarIntegral::C0, &values.map(|x| Complex::new(x, 0.0)))
         };

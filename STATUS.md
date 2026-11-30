@@ -49,21 +49,37 @@ of #28 and #34:
 A Coulomb triangle exactly at its threshold keeps the binary64 kernels, and on
 the native route a C0 point in the domain of the momentum series (`ρ ≤ 1/16`)
 keeps the series and the general expression (`small_momentum_c0`); the
-SymJIT and expression routes have no series and take it. Where `DoubleFloat`
-is not finite, the binary64 kernels decide. `DoubleFloat` is
-within 4e-21 at these points, except for two electron lines as opposite soft
-lines beside tops, where it is still up to 1e-8 off (`Float` at 128 bits is
-within 2e-14 there).
+SymJIT and expression routes have no series and take it. A box with fewer
+than two non-zero invariants keeps the binary64 kernels too, and where
+`DoubleFloat` is not finite or a box is exactly zero in `DoubleFloat`, the
+binary64 kernels decide: there `DoubleFloat` is wrong for part of the masses
+where binary64 is right (from the review of #35: vacuum boxes, 314 of 1,139,
+such as `D0(0, 0, 0, 0, 0, 0; m_μ², 0, 0, m_H²)`, -0.0021166 instead of
+-0.0832440; a single leg between the two massive lines of a box with two
+massless ones, 120 of 250; boxes with an exactly vanishing channel, exactly
+zero, seven in 120,000).
+
+`DoubleFloat` is within 4e-21 at the points of these scans, except for two
+electron lines as opposite soft lines beside tops, where it is still up to
+1e-8 off (`Float` at 128 bits is within 2e-14 there). At higher energies
+(`S / m_e²` about 1e15) the review finds it up to 2.6e-3 off, also with one
+electron line, never worse than binary64.
 
 Checks:
 - `tests/light_mass_singularities.rs`: the worst points of the scans below,
   boxes with electron, muon, charm, tau and b quark lines, triangles and
   bubbles with electron and muon lines, on every binary64 route within 1e-15 of
-  1024 bits on all three coefficients. All five tests fail on fb2e118.
+  1024 bits on all three coefficients; five of its six tests fail on
+  fb2e118. The sixth checks the degenerate boxes: the vacuum box above against
+  the partial fractions of two vacuum triangles at 1024 bits on all three
+  coefficients (within 1e-12), and the box with an exactly vanishing channel
+  against the review's 2.48937e-8. It passes on fb2e118 and fails on this
+  change's first commit, dd8298d.
 - `native::threshold_tests`: the point tests in the labellings, a D0 channel,
   the soft lines, and the points left alone (a heavier light mass, a leg off
-  the shell, a massless line, a width, no hierarchy), and the wider test of the
-  SymJIT and expression routes.
+  the shell, a massless line, a width, no hierarchy, fewer than two non-zero
+  invariants of a box), and the wider test of the SymJIT and expression
+  routes.
 - Scans of 14,200 points against 1024 bits: 7,000 B0, C0 and D0 points with an
   electron, muon, tau, charm or b quark line beside tops, Ws, Zs and Higgs
   bosons, and 7,200 boxes with one or two electron lines. Every value the test
@@ -85,7 +101,7 @@ Checks:
   2.35. With this branch no lane changes its route or status. The 96 lanes
   without two electron lines as opposite soft lines are within 1.6e-12, the
   other 24 between 6.1e-11 and 6.4e-8.
-- Full release suite with `generated-evaluators`: 77 binaries, 351 passed,
+- Full release suite with `generated-evaluators`: 77 binaries, 352 passed,
   4 failed, 8 ignored. The four failures are the pre-existing ones, with
   fb2e118's failure output, except that
   `contour_boxes_with_unresolved_charts_are_not_silently_wrong` no longer fails
@@ -96,7 +112,7 @@ Checks:
 - Cost: binary64 `NativeEvaluator` over the recorded Ninja rows of
   `tests/data/ninja_master_rows.txt`, none inside the test: 1,989 retired
   instructions per B0 call against 1,828 (+8.8 %, the 1,485 bubbles of the C0
-  rows' legs), 18,702 per C0 call against 18,471 (+1.3 %, 495 rows), 104,937
+  rows' legs), 18,702 per C0 call against 18,471 (+1.3 %, 495 rows), 104,990
   per D0 call against 104,246 (+0.7 %, 288 rows). A point the test takes
   costs a `DoubleFloat` evaluation, over four points each: 13.1 times the
   instructions for B0 (4.6 µs per call instead of 0.2 µs), 6.8 times for C0
@@ -105,7 +121,20 @@ Checks:
 Not covered:
 - Boxes with two electron lines as opposite soft lines beside tops: double-
   double is still up to 1e-8 off (TIRust lanes up to 6.4e-8); `Float` at 128
-  bits would do.
+  bits would do. At higher energies (`S / m_e²` about 1e15) the review finds
+  double-double up to 2.6e-3 off, also with one electron line or a massless
+  line beside it, never worse than binary64.
+- Just outside the test, binary64 keeps fb2e118's values: the review finds up
+  to 1.7e-6 (C0 with both legs 2.5e-5 off the shells, a light mass of
+  `5.6e-10 S`) and 7.2e-7 (D0 with two soft lines 2e-5 off, `1.8e-10 S`); from
+  about `1e-6 S` on, below 1.5e-9.
+- The native route on C0 with a light line next to a leg on its own shell is
+  not always right: `C0(m_t², 0, m_t²; m_W², m_e², m_t²)` is wrong by a factor
+  3e5 on it, as on fb2e118 (the review). Its expression route moves from
+  2.5e-16 to the double-double value, 1.1e-10 off; SymJIT, wrong on fb2e118,
+  takes that value too.
+- Degenerate boxes that keep binary64 are wrong on fb2e118 too at part of the
+  masses (the review: 1,295 of the 2,716 vacuum boxes the test does not take).
 - The SymJIT route on C0 with a massless leg between two equal light lines
   that the test leaves alone (charm, tau, b quarks beside heavy ones): up to
   1.2e-4 off, e.g. `C0(m_c², 0, m_c²; m_H², m_c², m_H²)`; the native and

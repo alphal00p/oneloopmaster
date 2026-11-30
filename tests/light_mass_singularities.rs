@@ -17,7 +17,9 @@
 //! The points are the worst of random scans with light masses from the
 //! electron's to the b quark's beside tops, Ws, Zs and Higgs bosons. Boxes with
 //! two electron lines opposite and all legs on the heavy shells are left out:
-//! there double-double is still up to 1e-8 off.
+//! there double-double is still up to 1e-8 off. Boxes with fewer than two
+//! non-zero invariants, and boxes that double-double makes exactly zero, keep
+//! the binary64 kernels (`degenerate_boxes_keep_binary64`).
 //!
 //! References: native code in `Float` at 1024 bits on the same binary64
 //! inputs, all three coefficients.
@@ -324,5 +326,88 @@ fn bubbles_with_a_light_line() {
                 ("mu t at the muon shell", vec![MMU, MMU, MT, MT]),
             ],
         );
+    });
+}
+
+/// Every binary64 route's three coefficients, as in [`binary64_error`].
+fn route_values(family: ScalarIntegral, point: &[f64]) -> Vec<(String, Vec<C>)> {
+    let input: Vec<C> = point.iter().map(|&x| C::new(x, 0.0)).collect();
+    let mut values = Vec::new();
+    for (handwritten, kallen) in [(true, false), (true, true), (false, false)] {
+        let mut evaluator = NativeEvaluator::<f64>::new(family).unwrap();
+        evaluator.set_handwritten(handwritten);
+        evaluator.set_handwritten_negative_kallen_c0(kallen);
+        let mut output = vec![C::new(f64::NAN, f64::NAN); 3];
+        evaluator.evaluate(&input, &mut output).unwrap();
+        values.push((format!("native {handwritten} {kallen}"), output));
+    }
+    for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+        let mut output = [C::new(f64::NAN, f64::NAN); 3];
+        evaluate_with_backend(family, &input, &mut output, backend).unwrap();
+        values.push((format!("{backend:?}"), output.to_vec()));
+    }
+    values
+}
+
+/// The vacuum triangle `C0(0, 0, 0; m², 0, 0)` at 1024 bits.
+fn vacuum_triangle(m: f64, mu2: f64) -> Vec<Complex<Float>> {
+    let mut precise =
+        NativeEvaluator::<Float>::with_binary_precision(ScalarIntegral::C0, BITS).unwrap();
+    let high: Vec<Complex<Float>> = [0.0, 0.0, 0.0, m, 0.0, 0.0, mu2]
+        .iter()
+        .map(|&x| Complex::new(Float::with_val(BITS, x), Float::new(BITS)))
+        .collect();
+    let mut out = vec![Complex::new(Float::new(BITS), Float::new(BITS)); 3];
+    precise.evaluate(&high, &mut out).unwrap();
+    out
+}
+
+/// Boxes the light-mass test leaves to the binary64 kernels, where
+/// double-double is wrong (from the review of #35):
+/// - a box with fewer than two non-zero invariants, here the vacuum box
+///   `D0(0, 0, 0, 0, 0, 0; m_μ², 0, 0, m_H²)` at `μ² = m_Z²`, against the partial
+///   fractions `[C0(0, 0, 0; m_μ², 0, 0) - C0(0, 0, 0; m_H², 0, 0)] / (m_μ² - m_H²)`
+///   at 1024 bits on all three coefficients (double-double gives -0.0021166
+///   for the finite part instead of -0.0832440);
+/// - a double-double box that is exactly zero, here
+///   `D0(m_μ², m_μ², m_t², m_t²; 0, -2.8e-7; m_τ², m_μ², m_t², m_t²)` with its
+///   exactly vanishing channel, against the review's numerical Feynman
+///   integral 2.48937e-8 (`Float` is not right there either).
+#[test]
+fn degenerate_boxes_keep_binary64() {
+    on_stack(|| {
+        let vacuum = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, MMU, 0.0, 0.0, MH, MZ];
+        let (light, heavy) = (vacuum_triangle(MMU, MZ), vacuum_triangle(MH, MZ));
+        let difference = Float::with_val(BITS, MMU) - Float::with_val(BITS, MH);
+        let reference: Vec<C> = (0..3)
+            .map(|k| {
+                let re = (light[k].re.clone() - &heavy[k].re) / &difference;
+                let im = (light[k].im.clone() - &heavy[k].im) / &difference;
+                C::new(re.to_f64(), im.to_f64())
+            })
+            .collect();
+        let scale = reference
+            .iter()
+            .map(|z| z.re.hypot(z.im))
+            .fold(0.0, f64::max);
+        for (route, values) in route_values(ScalarIntegral::D0, &vacuum) {
+            let error = values
+                .iter()
+                .zip(&reference)
+                .map(|(v, r)| (v.re - r.re).hypot(v.im - r.im) / scale)
+                .fold(0.0, f64::max);
+            assert!(
+                error <= 1e-12,
+                "vacuum box, {route}: {values:?} against {reference:?}"
+            );
+        }
+        let zero = [MMU, MMU, MT, MT, 0.0, -2.8e-7, MTAU, MMU, MT, MT, MT];
+        for (route, values) in route_values(ScalarIntegral::D0, &zero) {
+            let finite = values[0].re;
+            assert!(
+                (finite / 2.48937e-8 - 1.0).abs() < 2e-6,
+                "vanishing channel, {route}: {values:?}"
+            );
+        }
     });
 }
