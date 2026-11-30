@@ -385,8 +385,9 @@ impl ScalarEvaluator {
 /// the sector's massive pairs at its pseudo-threshold, where the asset splits
 /// the double root `r = 1`. Rows with three massive propagators pairwise at
 /// their pseudo-thresholds take the native closed form
-/// (`native::pseudo_triangle_d0`), rows next to a two-particle threshold the
-/// native double-double kernels, rounded (`native::threshold_rounded`), and
+/// (`native::pseudo_triangle_d0`), rows next to a two-particle threshold or
+/// at a singularity that a light mass regulates the native double-double
+/// kernels, rounded (`native::threshold_rounded`), and
 /// rows with four real masses and a massive pair at its pseudo-threshold the
 /// native kernels (`native::pseudo_threshold_d0`).
 fn soft_boxes(input: &[C], output: &mut [C]) {
@@ -405,8 +406,9 @@ fn soft_boxes(input: &[C], output: &mut [C]) {
 }
 
 /// B0 and C0 rows (`input` row-major, `output` three coefficients per row)
-/// next to a two-particle threshold take the native double-double kernels,
-/// rounded (`native::threshold_rounded`), as on the other routes.
+/// next to a two-particle threshold or at a singularity that a light mass
+/// regulates take the native double-double kernels, rounded
+/// (`native::threshold_rounded`), as on the other routes.
 fn threshold_rows(family: ScalarIntegral, input: &[C], output: &mut [C]) {
     #[cfg(feature = "generated-evaluators")]
     for (point, values) in input

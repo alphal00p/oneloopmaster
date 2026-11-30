@@ -116,8 +116,8 @@ pub struct NativeEvaluator<T: NativeFloat> {
     tolerance: T,
     small_momentum: bool,
     /// Binary64 B0, C0 and D0: the double-double evaluator of this family for
-    /// the points next to a two-particle threshold ([`next_to_threshold`]), built
-    /// on first use.
+    /// the points next to a two-particle threshold or at a singularity that a
+    /// light mass regulates ([`takes_double_double`]), built on first use.
     threshold_wide: Option<Box<NativeEvaluator<symbolica::domains::float::DoubleFloat>>>,
     /// `Float` C0: the evaluators at raised precisions (bits) of the points
     /// with small external invariants (`wide_c0_values`), built on first use.
@@ -352,10 +352,11 @@ impl<T: NativeFloat> NativeEvaluator<T> {
         }
     }
 
-    /// A binary64 B0, C0 or D0 point next to a two-particle threshold
-    /// ([`next_to_threshold`]): the double-double kernels' values, rounded
-    /// once. `None` for every other point, and where double-double is not
-    /// finite (the binary64 kernels and their repair then decide).
+    /// A binary64 B0, C0 or D0 point next to a two-particle threshold or at a
+    /// singularity that a light mass regulates ([`takes_double_double`]): the
+    /// double-double kernels' values, rounded once. `None` for every other
+    /// point, and where double-double is not finite (the binary64 kernels and
+    /// their repair then decide).
     fn threshold_values(&mut self, input: &[C<T>]) -> Option<[C<T>; 3]> {
         use core::any::Any;
         use symbolica::domains::float::DoubleFloat;
@@ -377,7 +378,7 @@ impl<T: NativeFloat> NativeEvaluator<T> {
             }
             _ => return None,
         };
-        if !next_to_threshold(self.family, point) {
+        if !takes_double_double(self.family, point) {
             return None;
         }
         if self.threshold_wide.is_none() {
@@ -752,6 +753,189 @@ fn next_to_threshold(family: ScalarIntegral, point: &[C<f64>]) -> bool {
     }
 }
 
+/// Whether the binary64 invariant `p`, which joins propagators of squared
+/// masses `ml` and `mj`, is on the shell of `mj` next to a light `ml`:
+/// `0 < |ml| < 2^-16 S` and `|p - mj| < 2^-16 S`, with `scale2 = S²` the
+/// largest squared modulus of the point's invariants and masses. With
+/// `own_shell`, `p` may be on the shell of `ml` instead.
+#[cfg(feature = "generated-evaluators")]
+fn light_line_on_shell(p: C<f64>, ml: C<f64>, mj: C<f64>, scale2: f64, own_shell: bool) -> bool {
+    let size2 = |re: f64, im: f64| re * re + im * im;
+    // (2^-16)²
+    let limit2 = scale2 * (1.0 / 4_294_967_296.0);
+    let light = size2(ml.re, ml.im);
+    light != 0.0
+        && light < limit2
+        && (size2(p.re - mj.re, p.im - mj.im) < limit2
+            || own_shell && size2(p.re - ml.re, p.im - ml.im) < limit2)
+}
+
+/// Whether a binary64 point with `invariants` invariants, then its squared
+/// masses and `μ²`, has an invariant on the shell of one of the two
+/// propagators it joins while the other is light ([`light_line_on_shell`],
+/// with `own_shell` on the light one's shell too). `pairs` lists (invariant,
+/// propagator i, propagator j).
+///
+/// As the light mass goes to zero such a point becomes a soft or collinear
+/// singularity, and the integral depends on the light mass through its
+/// logarithms. There the binary64 kernels lose up to about
+/// `20 · 2^-53 S / |m_l|` on every route, although the value is well
+/// conditioned in its inputs. With light masses from the electron's to the b
+/// quark's beside tops, Ws, Zs and Higgs bosons, before this test:
+/// - with an electron line, D0 up to 0.65 off on the native route (1.3 on the
+///   expression route), C0 4.2e-5 (3.3e-4), B0 2.1e-10;
+/// - with a muon line, D0 1.6e-8 (3.7e-8), C0 1.8e-9 (1.8e-4);
+/// - with a charm quark at `|m_l| = 2.9e-6 S`, D0 8.5e-9.
+///
+/// One unit in the last place of any input moved the electron boxes by at
+/// most 2.1e-12. Double-double is within 4e-21 at these points but one,
+/// where binary64 is 0.65 off and double-double 7.3e-10. At the other points
+/// of the same scans the native route was within 1.0e-10.
+#[cfg(feature = "generated-evaluators")]
+fn regulated_by_light_mass(
+    point: &[C<f64>],
+    invariants: usize,
+    pairs: &[(usize, usize, usize)],
+    own_shell: bool,
+) -> bool {
+    let Some(arguments) = point.len().checked_sub(1) else {
+        return false;
+    };
+    let scale2 = point[..arguments]
+        .iter()
+        .map(|z| z.re * z.re + z.im * z.im)
+        .fold(0.0, f64::max);
+    if !scale2.is_finite() {
+        return false;
+    }
+    pairs.iter().any(|&(k, i, j)| {
+        let (p, mi, mj) = (point[k], point[invariants + i], point[invariants + j]);
+        light_line_on_shell(p, mi, mj, scale2, own_shell)
+            || light_line_on_shell(p, mj, mi, scale2, own_shell)
+    })
+}
+
+/// Whether a binary64 point of `family` is at a soft or collinear singularity
+/// that a light mass regulates ([`regulated_by_light_mass`]): for B0 its leg,
+/// for C0 its legs and for D0 its legs and channels, with the propagators
+/// they join, as in [`next_to_threshold`]. A Coulomb triangle exactly at its
+/// threshold ([`c0_coulomb_at_threshold`]) is left out; `false` for the other
+/// families.
+#[cfg(feature = "generated-evaluators")]
+fn light_mass_regulated(family: ScalarIntegral, point: &[C<f64>]) -> bool {
+    light_lines(family, point, false)
+}
+
+/// [`light_mass_regulated`], or for B0 and C0 a light propagator next to an
+/// invariant on its own shell, for the SymJIT and expression entry points.
+///
+/// The generated code of those routes loses there too, while the native
+/// kernels do not: with an electron line beside a heavy one B0 was up to
+/// 2.6e-5 off (`B0(m_e²; m_t², m_e²)`) and C0 2.0e-3, with a muon line B0
+/// 7.2e-10 and C0 1.6e2 (SymJIT), the native route within 2.3e-12. Boxes kept
+/// 3.2e-11 there on every route.
+#[cfg(feature = "generated-evaluators")]
+fn light_mass_on_generated_routes(family: ScalarIntegral, point: &[C<f64>]) -> bool {
+    match family {
+        ScalarIntegral::B0 | ScalarIntegral::C0 => light_lines(family, point, true),
+        _ => light_mass_regulated(family, point),
+    }
+}
+
+/// [`light_mass_regulated`] (`own_shell` false) or
+/// [`light_mass_on_generated_routes`] (true).
+#[cfg(feature = "generated-evaluators")]
+fn light_lines(family: ScalarIntegral, point: &[C<f64>], own_shell: bool) -> bool {
+    match family {
+        ScalarIntegral::B0 => {
+            point.len() == 4 && regulated_by_light_mass(point, 1, &[(0, 0, 1)], own_shell)
+        }
+        ScalarIntegral::C0 => {
+            let Ok(triangle) = <&[C<f64>; 7]>::try_from(point) else {
+                return false;
+            };
+            regulated_by_light_mass(point, 3, &[(0, 0, 1), (1, 1, 2), (2, 2, 0)], own_shell)
+                && !(0..3).any(|k| c0_coulomb_at_threshold(triangle, k))
+        }
+        ScalarIntegral::D0 => {
+            // (invariant, propagator i, propagator j), as in d0_next_to_threshold.
+            const PAIRS: [(usize, usize, usize); 6] = [
+                (0, 0, 1),
+                (1, 1, 2),
+                (2, 2, 3),
+                (3, 3, 0),
+                (4, 0, 2),
+                (5, 1, 3),
+            ];
+            let Ok(point) = <&[C<f64>; 11]>::try_from(point) else {
+                return false;
+            };
+            regulated_by_light_mass(point, 6, &PAIRS, own_shell) || d0_soft_light_lines(point)
+        }
+        _ => false,
+    }
+}
+
+/// Whether a binary64 D0 point has a light propagator whose two legs are on
+/// the shells of its two neighbours, within `2^-16 S`: a soft singularity as
+/// its mass goes to zero. One such propagator counts for
+/// `0 < |m_l| < 2^-11 S`, two for `|m_1| |m_2| < 2^-16 S²`.
+///
+/// These boxes lose more than the other light-mass points, so the test of
+/// [`regulated_by_light_mass`] is not enough. With one such propagator
+/// binary64 lost roughly as `(S / |m_l|)^1.5`: 8.6e-9 for a b quark beside
+/// Zs at `|m_l| = 1.1e-6 S`, 1.8e-10 at `1.1e-5 S`, 5e-12 at `1.7e-4 S`. With
+/// two opposite ones it lost up to about `2^-55 (S / |m_l|)²`: 2e-7 for tau
+/// leptons beside Ws at `1.1e-5 S`, 9e-10 for b quarks beside Zs at
+/// `1.7e-4 S`. Double-double is within 3e-16 there down to muons beside tops;
+/// with two electron lines beside tops it is still up to 1e-8 off.
+#[cfg(feature = "generated-evaluators")]
+fn d0_soft_light_lines(point: &[C<f64>; 11]) -> bool {
+    let size2 = |z: C<f64>| z.re * z.re + z.im * z.im;
+    let scale2 = point[..10].iter().map(|&z| size2(z)).fold(0.0, f64::max);
+    if !scale2.is_finite() {
+        return false;
+    }
+    // (2^-16 S)²
+    let shell2 = scale2 * (1.0 / 4_294_967_296.0);
+    let on_shell = |leg: usize, line: usize| {
+        let (p, m) = (point[leg], point[6 + line]);
+        size2(C::new(p.re - m.re, p.im - m.im)) < shell2
+    };
+    // The leg l joins the propagators l and l + 1, the leg l + 3 joins
+    // l + 3 and l (mod 4).
+    let (mut lines, mut count) = ([0.0; 4], 0);
+    for l in 0..4 {
+        let light = size2(point[6 + l]);
+        if light != 0.0 && on_shell(l, (l + 1) % 4) && on_shell((l + 3) % 4, (l + 3) % 4) {
+            lines[count] = light;
+            count += 1;
+        }
+    }
+    let soft = &lines[..count];
+    // |m_l|² < 2^-22 S², or |m_1|² |m_2|² < 2^-32 S⁴
+    soft.iter()
+        .any(|&light| light < scale2 * (1.0 / 4_194_304.0))
+        || soft
+            .iter()
+            .enumerate()
+            .any(|(i, &a)| soft[i + 1..].iter().any(|&b| a * b < shell2 * scale2))
+}
+
+/// Whether a binary64 point of `family` takes the double-double kernels on the
+/// native route: next to a two-particle threshold ([`next_to_threshold`]), or
+/// at a singularity that a light mass regulates ([`light_mass_regulated`]).
+/// A C0 point in the domain of the momentum series, `ρ ≤ 1/16`
+/// (`small_momentum_c0::momentum_ratio`), is left to the evaluator's kernels,
+/// the series or the general expression, whichever its setting takes (a light
+/// line next to a leg on the shell of a heavy one makes `ρ` about 1).
+#[cfg(feature = "generated-evaluators")]
+fn takes_double_double(family: ScalarIntegral, point: &[C<f64>]) -> bool {
+    let series = || small_momentum_c0::momentum_ratio(point).is_some_and(|rho| rho <= 1.0 / 16.0);
+    next_to_threshold(family, point)
+        || light_mass_regulated(family, point) && !(family == ScalarIntegral::C0 && series())
+}
+
 /// The double-double kernels' values at a binary64 point, rounded once;
 /// `None` where they are not finite.
 #[cfg(feature = "generated-evaluators")]
@@ -766,10 +950,12 @@ fn wide_values(
     rounded.iter().all(|z| z.re.is_finite() && z.im.is_finite()).then_some(rounded)
 }
 
-/// A binary64 B0, C0 or D0 point next to a two-particle threshold
-/// ([`next_to_threshold`]), for the SymJIT and expression entry points: the
-/// native double-double kernels' values, rounded once. `None` for every other
-/// point.
+/// A binary64 B0, C0 or D0 point next to a two-particle threshold or at a
+/// singularity that a light mass regulates, or with a light B0 or C0
+/// propagator next to an invariant on its own shell
+/// ([`light_mass_on_generated_routes`]), for the SymJIT and expression entry
+/// points, which have no momentum series: the native double-double kernels'
+/// values, rounded once. `None` for every other point.
 #[cfg(feature = "generated-evaluators")]
 pub(crate) fn threshold_rounded(family: ScalarIntegral, point: &[C<f64>]) -> Option<[C<f64>; 3]> {
     use std::cell::RefCell;
@@ -785,7 +971,7 @@ pub(crate) fn threshold_rounded(family: ScalarIntegral, point: &[C<f64>]) -> Opt
         ScalarIntegral::D0 => 2,
         _ => return None,
     };
-    if !next_to_threshold(family, point) {
+    if !(next_to_threshold(family, point) || light_mass_on_generated_routes(family, point)) {
         return None;
     }
     WIDE.with(|cell| {
@@ -954,7 +1140,11 @@ mod complex_mass_tests {
 
 #[cfg(all(test, feature = "generated-evaluators"))]
 mod threshold_tests {
-    use super::{b0_next_to_threshold, c0_next_to_threshold, d0_next_to_threshold};
+    use super::{
+        b0_next_to_threshold, c0_next_to_threshold, d0_next_to_threshold,
+        light_mass_on_generated_routes, light_mass_regulated,
+    };
+    use crate::ScalarIntegral;
     use symbolica::domains::float::Complex;
 
     /// B0 `[p², m1², m2², μ²]` and the C0 legs, which join the propagators
@@ -1034,5 +1224,76 @@ mod threshold_tests {
         let mut wide = leg(4.0 * M, [M, M, 0.0, 0.0]);
         wide[7].im = -0.1;
         assert!(!d0_next_to_threshold(&wide));
+    }
+
+    /// A light propagator next to an invariant on the shell of the other line
+    /// it joins: an electron beside tops on the heavy line's shell, two
+    /// electron lines with a massless or light leg between them, a D0
+    /// channel, a muon in a C0, an electron in a B0, and a b quark at a scale
+    /// 1e4 times larger. Not the b quark at the first scale, a leg off the
+    /// shell, a massless line, the leg on the light line's shell when the
+    /// other line is heavy, a mass with a width, or no hierarchy at all. A
+    /// light line with both legs on the shells of its neighbours counts from a
+    /// smaller hierarchy.
+    #[test]
+    fn light_lines_on_the_shell_of_their_neighbours() {
+        let (me, mmu, mb) = (0.000511f64.powi(2), 0.10566f64.powi(2), 4.7f64.powi(2));
+        let (mt, mz) = (173.0f64.powi(2), 91.188f64.powi(2));
+        let d0 = |values: [f64; 11]| light_mass_regulated(ScalarIntegral::D0, &point(values));
+        // The leg p1 joins the propagators 1 and 2, p4 joins 4 and 1.
+        assert!(d0([mt, mt, mt, mt, 6.3e5, -625.0, me, mt, mt, mt, mt]));
+        assert!(d0([mt, 1e4, 0.0, 2e4, 3e5, -1e3, me, mt, mt, mt, mt]));
+        assert!(d0([0.0, 0.0, mt, 2709.4, -5e3, -6e5, me, me, mt, mt, mt]));
+        assert!(d0([me, 1e4, mt, 2e4, 3e5, -1e3, me, me, mt, mt, mt]));
+        // The channel s12 joins the propagators 1 and 3.
+        assert!(d0([1e3, 2e3, 3e3, 4e3, mt, -1e3, me, mt, mt, mz, mt]));
+        assert!(d0([mt, 1e4, 0.0, 2e4, 3e9, -1e3, mb, mt, mt, mt, mt]));
+        let off = mt * (1.0 + 1e-3);
+        assert!(!d0([off, 1e4, 0.0, 2e4, 3e5, -1e3, me, mt, mt, mt, mt]));
+        let unshelled = [
+            1343.1, 1635.6, mz, 8646.9, 2.5e5, -2.3e5, me, mz, mz, mz, mt,
+        ];
+        assert!(!d0(unshelled));
+        assert!(!d0([mt, 1e4, 0.0, 2e4, 3e5, -1e3, mb, mt, mt, mt, mt]));
+        assert!(!d0([mt, 1e4, 0.0, 2e4, 3e5, -1e3, 0.0, mt, mt, mt, mt]));
+        assert!(!d0([me, 1e4, 0.0, 2e4, 3e5, -1e3, me, mt, mt, mt, mt]));
+        let mut wide = point([mt, 1e4, 0.0, 2e4, 3e5, -1e3, me, mt, mt, mt, mt]);
+        wide[7].im = -173.0 * 1.4;
+        assert!(!light_mass_regulated(ScalarIntegral::D0, &wide));
+        let c0 = |values: [f64; 7]| {
+            light_mass_regulated(ScalarIntegral::C0, &values.map(|x| Complex::new(x, 0.0)))
+        };
+        assert!(c0([mmu, 0.0, mmu, mz, mmu, mmu, mt]));
+        assert!(c0([0.0, me, 0.0, mz, me, me, mt]));
+        assert!(!c0([mmu, 0.0, mmu, mmu, mmu, mmu, mt]));
+        let b0 = |values: [f64; 4]| {
+            light_mass_regulated(ScalarIntegral::B0, &values.map(|x| Complex::new(x, 0.0)))
+        };
+        assert!(b0([mt, mt, me, mt]));
+        assert!(b0([mt, me, mt, mt]));
+        assert!(!b0([mt, mt, mb, mt]));
+        assert!(!b0([0.0, mt, me, mt]));
+        // The SymJIT and expression routes also take a light line next to an
+        // invariant on its own shell, for B0 and C0.
+        let generated = |family: ScalarIntegral, values: &[f64]| {
+            let point: Vec<_> = values.iter().map(|&x| Complex::new(x, 0.0)).collect();
+            light_mass_on_generated_routes(family, &point)
+        };
+        assert!(!b0([me, mt, me, mt]));
+        assert!(generated(ScalarIntegral::B0, &[me, mt, me, mt]));
+        let light_shell = [0.0, me, 0.0, mz, 15625.0, me, mt];
+        assert!(!c0(light_shell));
+        assert!(generated(ScalarIntegral::C0, &light_shell));
+        assert!(generated(ScalarIntegral::B0, &[mt, mt, me, mt]));
+        assert!(!generated(ScalarIntegral::B0, &[mb, mt, mb, mt]));
+        let own = [me, 1e4, 0.0, 2e4, 3e5, -1e3, me, mt, mt, mt, mt];
+        assert!(!generated(ScalarIntegral::D0, &own));
+        // A b quark line with both legs on the W shells (a soft line): one
+        // counts at a scale of 1.3e5, two opposite ones at 1e4, one alone not.
+        let mw = 80.419002f64.powi(2);
+        assert!(!d0([mw, 3e3, mw, 5e3, 1.3e5, -4e4, mb, mw, mw, mw, mt]));
+        assert!(d0([mw, mw, mw, mw, 1.3e5, -4e4, mb, mw, mw, mw, mt]));
+        assert!(d0([mw, mw, mw, mw, 1e4, -3e3, mb, mw, mb, mw, mt]));
+        assert!(!d0([mw, mw, mw, mw, 1e4, -3e3, mb, mw, mw, mw, mt]));
     }
 }
