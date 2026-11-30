@@ -420,6 +420,78 @@ checks bubbles, three triangle classes and their neighbourhoods on every
 binary64 route against 256 bits (within 1e-15), and the Coulomb triangle
 exactly at its threshold on the expression route against 1024 bits.
 
+## Binary64 B0, C0 and D0 with a light propagator beside heavy ones (`native::light_mass_regulated`)
+
+Where a propagator of small squared mass `m_l` meets an invariant on the shell
+of the other propagator it joins, the point becomes a soft or collinear
+singularity as `m_l` goes to zero, and the integral depends on `m_l` through
+its logarithms. The binary64 kernels lose up to about `20 u S / |m_l|` there on
+every route, with `S` the largest modulus among the invariants and squared
+masses, although the values are well conditioned in their inputs: one unit in
+the last place of any input moved the electron boxes below by at most 2.1e-12.
+In scans with light masses from the electron's to the b quark's beside tops,
+Ws, Zs and Higgs bosons, binary64 was off by up to (native route, and the
+worst other route):
+- with an electron line, D0 0.65 (1.3 on the expression route), C0 4.2e-5
+  (3.3e-4), B0 2.1e-10;
+- with a muon line, D0 1.6e-8 (3.7e-8), C0 1.8e-9 (1.8e-4);
+- with a charm quark at `|m_l| = 2.9e-6 S`, D0 8.5e-9.
+
+A box whose light propagator has both legs on the shells of its neighbours (a
+soft line) loses more, roughly as `(S / |m_l|)^1.5`: 8.6e-9 for a b quark
+beside Zs at `|m_l| = 1.1e-6 S`, 5e-12 at `1.7e-4 S`. With two opposite soft
+lines it loses up to about `u (S / |m_l|)² / 4`: 2e-7 for tau leptons beside
+Ws at `1.1e-5 S`, 9e-10 for b quarks beside Zs at `1.7e-4 S`.
+
+These points therefore take the native `DoubleFloat` kernels, rounded once,
+on every binary64 route, as next to a two-particle threshold:
+- B0, C0 and D0 with `0 < |m_l| < 2^-16 S` and an invariant `p` between that
+  propagator and one of squared mass `m_j` with `|p - m_j| < 2^-16 S`
+  (`native::regulated_by_light_mass`);
+- D0 with a soft line, its legs within `2^-16 S` of the shells, and
+  `|m_l| < 2^-11 S`, or two soft lines with `|m_1| |m_2| < 2^-16 S²`
+  (`native::d0_soft_light_lines`).
+
+A Coulomb triangle exactly at its threshold keeps the binary64 kernels here
+too. On the native route, a C0 point in the domain of the momentum series
+(`ρ ≤ 1/16`, `small_momentum_c0`) is left to the series and the general
+expression, as before; the SymJIT and expression routes, which have no
+series, take it. A box with fewer than two non-zero invariants keeps the
+binary64 kernels, and so does a box whose `DoubleFloat` value is exactly
+zero, as where it is not finite: there `DoubleFloat` is wrong for part of
+the masses where binary64 is right (the review of #35: vacuum boxes such as
+`D0(0, 0, 0, 0, 0, 0; m_μ², 0, 0, m_H²)`, -0.0021166 instead of -0.0832440;
+a single leg between the two massive lines of a box with two massless ones;
+boxes with an exactly vanishing channel, exactly zero).
+
+`DoubleFloat` is within 4e-21 at the points of these scans, except where two
+electron lines are opposite soft lines beside tops: there it is still up to
+1e-8 off, and `Float` at 128 bits within 2e-14. At higher energies
+(`S / m_e²` about 1e15) the review of #35 finds it up to 2.6e-3 off, also
+with one electron line, never worse than binary64.
+
+The SymJIT and expression routes also take B0 and C0 points where the light
+propagator meets an invariant on its own shell, `|p - m_l| < 2^-16 S`
+(`native::light_mass_on_generated_routes`). Their generated code lost up to
+2.6e-5 there for B0 (`B0(m_e²; m_t², m_e²)`), 2.0e-3 for C0 with an electron
+line and 1.6e2 with a muon line (SymJIT), while the native kernels were within
+2.3e-12. Boxes kept 3.2e-11 there on every route. The native kernels are not
+always right there: `C0(m_t², 0, m_t²; m_W², m_e², m_t²)` is wrong by a
+factor 3e5 on the native route (the review of #35), where the expression
+route moves from 2.5e-16 to the `DoubleFloat` value, 1.1e-10 off.
+
+At the other points of the same scans the native route was within 1.0e-10.
+Just outside the test the review finds up to 1.7e-6 (C0 with both legs
+2.5e-5 off the shells, a light mass of `5.6e-10 S`) and 7.2e-7 (D0 with two
+soft lines 2e-5 off, `1.8e-10 S`), as before; from about `1e-6 S` on, below
+1.5e-9.
+The test costs about 160 retired instructions per binary64 B0 call, 230 per
+C0 call and 740 per D0 call. A point it takes costs a `DoubleFloat`
+evaluation, 7 to 13 times a binary64 one in retired instructions.
+`tests/light_mass_singularities.rs` checks the worst points of the scans on
+every binary64 route against 1024 bits (within 1e-15 on all three
+coefficients), and the degenerate boxes that keep binary64.
+
 ## Four-mass boxes at a massive pair's pseudo-threshold (`box_integral::chart_pair`)
 
 At the pseudo-threshold `p = (√m_i - √m_j)²` of two massive propagators,

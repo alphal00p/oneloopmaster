@@ -178,7 +178,8 @@ pub fn evaluate_batch_with_backend(
                         .or_else(|| crate::native::threshold_rounded(family, point))
                 {
                     // A pseudo-threshold triangle, or next to a two-particle
-                    // threshold, as on the other routes.
+                    // threshold or at a singularity that a light mass
+                    // regulates, as on the other routes.
                     values.clone_from_slice(&repaired);
                     continue;
                 }
@@ -186,7 +187,8 @@ pub fn evaluate_batch_with_backend(
                 if matches!(family, ScalarIntegral::B0 | ScalarIntegral::C0)
                     && let Some(repaired) = crate::native::threshold_rounded(family, point)
                 {
-                    // Next to a two-particle threshold, as on the other routes.
+                    // Next to a two-particle threshold or at a singularity that a
+                    // light mass regulates, as on the other routes.
                     values.clone_from_slice(&repaired);
                     continue;
                 }
