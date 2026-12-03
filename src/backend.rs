@@ -9,6 +9,7 @@ pub enum EvaluationBackend {
     /// Ahead-of-time generic Rust with no runtime expression evaluator.
     Native,
     /// The prepared binary64 SymJIT O2 evaluator (no arbitrary precision).
+    /// It requires the `native` Cargo feature.
     SymJit,
     /// Symbolica's native expression interpreter, also supporting Float.
     Expression,
@@ -19,7 +20,8 @@ impl EvaluationBackend {
     pub const fn is_available(self) -> bool {
         match self {
             Self::Native => cfg!(feature = "generated-evaluators"),
-            Self::SymJit | Self::Expression => true,
+            Self::SymJit => cfg!(feature = "native"),
+            Self::Expression => true,
         }
     }
 

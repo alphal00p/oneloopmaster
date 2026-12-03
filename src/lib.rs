@@ -5,11 +5,27 @@
 //! `[epsilon^0, epsilon^-1, epsilon^-2]`.
 #![forbid(unsafe_code)]
 
+#[cfg(not(any(feature = "native", feature = "wasm")))]
+compile_error!(
+    "oneloop: select one arithmetic configuration: the `native` feature (GMP, MPFR and SymJIT; \
+     in the default features) or the `wasm` feature (pure Rust, no SymJIT). A dependency \
+     declared with `default-features = false` names one of them."
+);
+#[cfg(all(feature = "native", feature = "wasm"))]
+compile_error!(
+    "oneloop: the `native` and `wasm` features are mutually exclusive; declare the dependency \
+     with `default-features = false` to select `wasm`."
+);
+
 mod backend;
 mod branch_selection;
 mod coefficient_groups;
 mod definitions;
 mod epsilon;
+#[cfg(feature = "native")]
+mod evaluators;
+#[cfg(not(feature = "native"))]
+#[path = "evaluators_disabled.rs"]
 mod evaluators;
 pub use epsilon::b0_epsilon;
 mod expressions;
@@ -31,7 +47,9 @@ pub use backend::{
     evaluate_with_backend,
 };
 pub use branch_selection::{select_branch, select_branch_with};
-pub use evaluators::{JitEvaluator, ScalarEvaluator, jit_settings, rebuild_cached_evaluator};
+#[cfg(feature = "native")]
+pub use evaluators::jit_settings;
+pub use evaluators::{JitEvaluator, ScalarEvaluator, rebuild_cached_evaluator};
 pub use expressions::OneLoopExpressions;
 pub use initialization::{initialize, is_initialized};
 pub use inspection::{

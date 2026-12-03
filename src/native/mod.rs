@@ -610,7 +610,7 @@ impl<T: NativeFloat> NativeEvaluator<T> {
 /// or one of its massive pairs at its pseudo-threshold
 /// (`handwritten::soft_box`), for the SymJIT entry points, whose prebuilt
 /// asset predates both; `None` for every other point.
-#[cfg(feature = "generated-evaluators")]
+#[cfg(all(feature = "generated-evaluators", feature = "native"))]
 pub(crate) fn soft_box_d0(point: &[C<f64>]) -> Option<[C<f64>; 3]> {
     if !handwritten::soft_box::candidate(point) {
         return None;
@@ -1027,7 +1027,7 @@ pub(crate) fn pseudo_triangle_d0_float(
 /// pseudo-threshold: an invariant `p` between lines `i` and `j` with
 /// `(m_i - m_j)² - 2 p (m_i + m_j) + p² = 0` exactly and `m_i + m_j - p` not
 /// negative (squared masses), the test of `box_integral::pair_thresholds`.
-#[cfg(feature = "generated-evaluators")]
+#[cfg(all(feature = "generated-evaluators", feature = "native"))]
 fn d0_four_masses_at_pseudo_threshold(point: &[C<f64>; 11]) -> bool {
     // (invariant, propagator i, propagator j), as in d0_next_to_threshold.
     const PAIRS: [(usize, usize, usize); 6] = [
@@ -1055,7 +1055,7 @@ fn d0_four_masses_at_pseudo_threshold(point: &[C<f64>; 11]) -> bool {
 /// `box_integral::chart_pair`: the rounding of the pair's `k` decided whether
 /// it takes the four-mass chart's `p23` or `p12` slot, and some labellings
 /// came out wrong. `None` for every other point.
-#[cfg(feature = "generated-evaluators")]
+#[cfg(all(feature = "generated-evaluators", feature = "native"))]
 pub(crate) fn pseudo_threshold_d0(point: &[C<f64>]) -> Option<[C<f64>; 3]> {
     use std::cell::RefCell;
     thread_local! {

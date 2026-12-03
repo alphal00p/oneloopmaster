@@ -121,11 +121,13 @@ impl OneLoopExpressions {
     /// Compile a manually assembled amplitude with SymJIT O2. The returned
     /// evaluator supports scalar and row-major batched complex-f64 inputs.
     /// The exact/arbitrary-precision [Self::evaluator] API remains unchanged.
+    /// Without the `native` Cargo feature this returns a configuration error.
     pub fn jit_evaluator(
         &self,
         expressions: &[Atom],
         parameters: &[Atom],
     ) -> Result<JitEvaluator, String> {
+        crate::evaluators::available()?;
         let exact = compile(expressions, parameters, self.map, true).map_err(|e| e.to_string())?;
         JitEvaluator::compile(&exact, parameters.len(), expressions.len())
     }
@@ -327,7 +329,9 @@ impl MappedLaurentSeries {
     }
 
     /// Compile all three coefficients for scalar or batched SymJIT evaluation.
+    /// Without the `native` Cargo feature this returns a configuration error.
     pub fn jit_evaluator(&self, parameters: &[Atom]) -> Result<JitEvaluator, String> {
+        crate::evaluators::available()?;
         let exact = compile(self.coefficients(), parameters, self.function_map, true)
             .map_err(|e| e.to_string())?;
         JitEvaluator::compile(&exact, parameters.len(), 3)

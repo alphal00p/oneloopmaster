@@ -131,7 +131,8 @@ pub(crate) fn regular_point<'a, T: NativeFloat>(
 }
 
 /// Rows of a flat row-major D0 batch, relabelled into `storage` when any row
-/// needs it (see [`soft_order`]).
+/// needs it (see [`soft_order`]). Only the SymJIT batches take them.
+#[cfg(feature = "native")]
 pub(crate) fn regular_rows<'a, T: NativeFloat>(
     rows: &'a [Complex<T>],
     storage: &'a mut Vec<Complex<T>>,

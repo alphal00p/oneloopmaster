@@ -197,6 +197,7 @@ pub(crate) fn exact_evaluator(family: ScalarIntegral) -> &'static ExactEvaluator
     })
 }
 
+#[cfg(feature = "native")]
 pub(crate) fn jit_evaluator(family: ScalarIntegral) -> Result<JitEvaluator, String> {
     let args = family
         .parameters()

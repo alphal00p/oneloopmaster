@@ -7,7 +7,15 @@ description = "Exact Symbolica expressions for one-loop integrals"
 publish = false # Development snapshot.
 
 [features]
-default = ["prebuilt"]
+default = ["prebuilt", "native"]
+# Exactly one of `native` and `wasm` selects Symbolica's arithmetic; a build with
+# `default-features = false` names one of them.
+# GMP integers, MPFR floats and SymJIT: every numerical route.
+native = ["symbolica/integer-gmp", "symbolica/float-mpfr", "symbolica/native_code_generation", "dep:symjit"]
+# Symbolica's pure-Rust `wasm` set (Malachite integers, Astro floats), for wasm32
+# targets such as Pyodide and for host builds of the same configuration. No SymJIT:
+# its entry points return a configuration error and `prebuilt` embeds nothing.
+wasm = ["symbolica/wasm"]
 # Opt into ahead-of-time Rust evaluators instead of the smaller interpreted hooks.
 generated-evaluators = []
 prebuilt = []
@@ -22,14 +30,44 @@ required-features = ["rust-codegen"]
 name = "rows_survey"
 required-features = ["generated-evaluators"]
 
+# SymJIT probes, surveys and the asset builder.
+[[example]]
+name = "complex_branch_probe"
+required-features = ["native"]
+
+[[example]]
+name = "jit_probe"
+required-features = ["native"]
+
+[[example]]
+name = "performance_survey"
+required-features = ["native"]
+
+[[example]]
+name = "power_branch_probe"
+required-features = ["native"]
+
+[[example]]
+name = "rebuild_evaluators"
+required-features = ["native"]
+
+[[example]]
+name = "simd_probe"
+required-features = ["native"]
+
+[[example]]
+name = "triangle_branch_probe"
+required-features = ["native"]
+
 [dependencies]
 # Do not impose Symbolica's optional global mimalloc allocator on embedding hosts.
-symbolica = { version = "3.0.1", default-features = false, features = ["tracing_max_level_info", "integer-gmp", "float-mpfr", "native_code_generation", "bincode"] }
+# The arithmetic backend and SymJIT come from the `native` or `wasm` feature.
+symbolica = { version = "3.0.1", default-features = false, features = ["tracing_max_level_info", "bincode"] }
 bincode = "2.0"
 # Limb access for the fused double-double kernels (already required by Symbolica).
 xprec = "0.2.3"
 # Compatible backend updates are selected by the consuming Cargo.lock.
-symjit = "2.27.3"
+symjit = { version = "2.27.3", optional = true }
 
 [patch.crates-io]
 # Symbolica: upstream symbolica-dev/symbolica `community`, the one revision shared by pyAmpliCol,

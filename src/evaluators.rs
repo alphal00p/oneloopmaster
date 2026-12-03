@@ -14,6 +14,11 @@ use symbolica::{
 
 type C = Complex<f64>;
 
+/// SymJIT is part of this build; without the `native` feature this is an error.
+pub(crate) fn available() -> Result<(), String> {
+    Ok(())
+}
+
 pub(crate) fn portable_environment() -> Result<(), String> {
     // Config::default accepts architecture-pinned compiler types through these
     // overrides. Require the ordinary automatic backend both when constructing
