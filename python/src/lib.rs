@@ -1278,13 +1278,16 @@ Citation {
             rational_constants: exact.get_constants().to_vec(),
             eval_complex: exact.map_coeff(&|v| Complex::new(v.re.to_f64(), v.im.to_f64())),
             eval_real: None,
+            #[cfg(feature = "native")]
             jit_real: None,
+            #[cfg(feature = "native")]
             jit_complex: None,
             eval_double_float: None,
             eval_double_float_complex: None,
             eval_arb_prec: None,
             eval_arb_prec_complex: None,
             jit_compile: false,
+            #[cfg(feature = "native")]
             jit_settings: oneloop::jit_settings(),
         })
     }
