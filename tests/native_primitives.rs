@@ -200,6 +200,9 @@ fn native_primitives_disparate_component_precision() {
     }
 }
 
+// Against `mpfr_hypot` itself; `float_hypot_follows_mpfr_in_either_arithmetic`
+// states the same contract without it.
+#[cfg(feature = "native")]
 #[test]
 fn native_float_hypot_tracks_component_precision() {
     for bits in [512, 3456] {
@@ -265,6 +268,117 @@ fn native_float_hypot_tracks_component_precision() {
                     assert_eq!(actual.is_sign_negative(), expected.is_sign_negative());
                 }
                 assert_eq!(actual.prec(), bits);
+            }
+        }
+    }
+}
+
+/// `NativeFloat::hypot` of `Float` by rules that hold with either arithmetic:
+/// `mpfr_hypot`'s results where an argument is not finite or both are zero,
+/// the precision of those results, and the value and tracked precision for
+/// finite arguments (against the exact rational sum of squares). The
+/// definition used without MPFR, `special_hypot`, is held to the same rules
+/// in both configurations, so with MPFR it is compared with what the MPFR
+/// route returns.
+#[test]
+fn float_hypot_follows_mpfr_in_either_arithmetic() {
+    let nan = |value: &Float| value.as_raw().is_nan();
+    let infinite = |value: &Float| !value.is_finite() && !value.as_raw().is_nan();
+    let special = [0., -0., f64::INFINITY, f64::NEG_INFINITY, f64::NAN];
+    for (bits_x, bits_y) in [(2, 512), (512, 2), (53, 53), (64, 3456), (130, 67)] {
+        let bits = bits_x.max(bits_y);
+        let check = |x: &Float, y: &Float| {
+            for (route, actual) in [
+                ("hypot", NativeFloat::hypot(x, y)),
+                ("special_hypot", primitives::special_hypot(x, y)),
+            ] {
+                let label = format!("{route}({x:?}, {y:?}) = {actual:?}");
+                assert_eq!(actual.prec(), bits, "{label}");
+                if infinite(x) || infinite(y) {
+                    // An infinity wins over a NaN and is positive.
+                    assert!(infinite(&actual) && !actual.is_sign_negative(), "{label}");
+                } else if nan(x) || nan(y) {
+                    assert!(nan(&actual), "{label}");
+                } else {
+                    // Two zeros of either sign give +0.
+                    assert!(
+                        actual.is_fully_zero() && !actual.is_sign_negative(),
+                        "{label}"
+                    );
+                }
+            }
+        };
+        for x in special {
+            for y in special {
+                check(&Float::with_val(bits_x, x), &Float::with_val(bits_y, y));
+            }
+        }
+        // A finite nonzero argument beside a non-finite one.
+        for finite in [1.5, -2.5e-300, 7e300] {
+            for other in [f64::INFINITY, f64::NEG_INFINITY, f64::NAN] {
+                let actual = NativeFloat::hypot(
+                    &Float::with_val(bits_x, finite),
+                    &Float::with_val(bits_y, other),
+                );
+                let swapped = NativeFloat::hypot(
+                    &Float::with_val(bits_x, other),
+                    &Float::with_val(bits_y, finite),
+                );
+                for actual in [actual, swapped] {
+                    assert_eq!(actual.prec(), bits, "hypot({finite}, {other})");
+                    if other.is_nan() {
+                        assert!(nan(&actual), "hypot({finite}, {other}) = {actual:?}");
+                    } else {
+                        assert!(
+                            infinite(&actual) && !actual.is_sign_negative(),
+                            "hypot({finite}, {other}) = {actual:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+    for bits in [512, 3456] {
+        let tiny_text = if bits == 512 { "1e-170" } else { "1e-1100" };
+        let tiny = Float::parse(tiny_text, Some(bits)).unwrap();
+        let weak_tiny = Float::parse(tiny_text, Some(2)).unwrap();
+        let weak_large = Float::with_val(2, 1.5);
+        let strong_large = Float::with_val(bits, 1.5);
+        let zero = Float::new(bits);
+        // The cases and precision windows of
+        // native_float_hypot_tracks_component_precision.
+        for (large, small, maximum_bits, minimum_bits) in [
+            (&weak_large, &zero, 2, 2),
+            (&weak_large, &tiny, 2, 2),
+            (&weak_large, &strong_large, 6, 2),
+            (&strong_large, &weak_tiny, bits, bits - 16),
+            (&strong_large, &tiny, bits, bits - 16),
+            (&strong_large, &strong_large, bits, bits - 16),
+        ] {
+            for sign_x in [-1, 1] {
+                for sign_y in [-1, 1] {
+                    let x = large.clone() * Float::with_val(large.prec(), sign_x);
+                    let y = small.clone() * Float::with_val(small.prec(), sign_y);
+                    for (x, y) in [(&x, &y), (&y, &x)] {
+                        let actual = NativeFloat::hypot(x, y);
+                        assert!(
+                            (minimum_bits..=maximum_bits).contains(&actual.prec()),
+                            "hypot({x:?}, {y:?}) = {actual:?} at {} bits",
+                            actual.prec()
+                        );
+                        let (exact_x, exact_y) = (x.to_rational(), y.to_rational());
+                        let expected = (&exact_x * &exact_x + &exact_y * &exact_y)
+                            .to_multi_prec_float(bits + 128)
+                            .sqrt();
+                        let mut wide = actual.clone();
+                        wide.set_prec(bits + 128);
+                        let delta = (wide - &expected).norm();
+                        let tolerance = expected
+                            * Float::with_val(bits + 128, 0.5)
+                                .pow(u64::from(actual.prec().saturating_sub(4)));
+                        assert!(delta <= tolerance, "hypot({x:?}, {y:?}) = {actual:?}");
+                    }
+                }
             }
         }
     }
