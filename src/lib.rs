@@ -7,6 +7,7 @@
 
 mod backend;
 mod branch_selection;
+mod coefficient_groups;
 mod definitions;
 mod epsilon;
 mod evaluators;
