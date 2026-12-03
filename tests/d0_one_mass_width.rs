@@ -225,7 +225,10 @@ fn binary64_failures(
                 evaluator.evaluate(&image, &mut output).unwrap();
                 check(format!("native (hand-written: {handwritten})"), output[0], binary64);
             }
-            for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+            for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit]
+                .into_iter()
+                .filter(|backend| backend.is_available())
+            {
                 let mut output = [C::new(f64::NAN, f64::NAN); 3];
                 evaluate_with_backend(ScalarIntegral::D0, &image, &mut output, backend)
                     .unwrap();

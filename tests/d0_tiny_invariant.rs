@@ -134,7 +134,10 @@ fn box_with_a_tiny_invariant_in_binary64() {
                 evaluator.evaluate(&input, &mut output).unwrap();
                 check(format!("native (hand-written: {handwritten})"), output[0]);
             }
-            for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+            for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit]
+                .into_iter()
+                .filter(|backend| backend.is_available())
+            {
                 let mut output = [Complex::new(0.0, 0.0); 3];
                 evaluate_with_backend(ScalarIntegral::D0, &input, &mut output, backend).unwrap();
                 check(backend.name().to_string(), output[0]);

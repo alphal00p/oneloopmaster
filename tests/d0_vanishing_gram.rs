@@ -101,7 +101,10 @@ impl Binary64 {
             evaluator.evaluate(input, &mut output).unwrap();
             values.push((route, output));
         }
-        for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+        for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit]
+            .into_iter()
+            .filter(|backend| backend.is_available())
+        {
             let mut output = [C::new(f64::NAN, f64::NAN); 3];
             evaluate_with_backend(ScalarIntegral::D0, input, &mut output, backend).unwrap();
             values.push((backend.name(), output));

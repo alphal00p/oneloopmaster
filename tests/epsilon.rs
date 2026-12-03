@@ -47,14 +47,16 @@ fn b0_epsilon_matches_parameter_integrals_and_mass_exchange() {
         }
         // Compiled transparent definitions use the same coefficient and branch convention.
         let call = B0().call((1, &args[0], &args[1], &args[2], &args[3]));
-        let mut jit = OneLoopExpressions::new().jit_evaluator(&[call], &args).unwrap();
-        for row in include_str!("b0_epsilon.tsv").lines().filter(|s|!s.starts_with('#')) {
-            let v: Vec<f64> = row.split_whitespace().map(|s|s.parse().unwrap()).collect();
-            let inputs = [Complex::new(v[0],0.),Complex::new(v[1],v[2]),Complex::new(v[3],v[4]),Complex::new(v[5],0.)];
-            let mut output = [Complex::new(0.,0.)];
-            jit.evaluate(&inputs, &mut output).unwrap();
-            let err=(output[0].re-v[6]).hypot(output[0].im-v[7]);
-            assert!(err<2e-8,"JIT, {row}: {:?}, error {err}",output[0]);
+        if oneloop::EvaluationBackend::SymJit.is_available() {
+            let mut jit = OneLoopExpressions::new().jit_evaluator(&[call], &args).unwrap();
+            for row in include_str!("b0_epsilon.tsv").lines().filter(|s|!s.starts_with('#')) {
+                let v: Vec<f64> = row.split_whitespace().map(|s|s.parse().unwrap()).collect();
+                let inputs = [Complex::new(v[0],0.),Complex::new(v[1],v[2]),Complex::new(v[3],v[4]),Complex::new(v[5],0.)];
+                let mut output = [Complex::new(0.,0.)];
+                jit.evaluate(&inputs, &mut output).unwrap();
+                let err=(output[0].re-v[6]).hypot(output[0].im-v[7]);
+                assert!(err<2e-8,"JIT, {row}: {:?}, error {err}",output[0]);
+            }
         }
         // Construction with exact degenerate arguments must also work.
         for (p,a,b) in [(0,0,0),(0,2,2),(4,1,1),(2,0,2)] {

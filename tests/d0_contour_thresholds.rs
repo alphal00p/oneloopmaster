@@ -67,7 +67,10 @@ fn binary64_errors(inputs: &[Vec<C>]) -> Vec<String> {
             evaluator.evaluate(args, &mut output).unwrap();
             routes.push((format!("native (hand-written: {handwritten})"), output[0]));
         }
-        for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+        for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit]
+            .into_iter()
+            .filter(|backend| backend.is_available())
+        {
             let mut output = [C::new(f64::NAN, f64::NAN); 3];
             evaluate_with_backend(ScalarIntegral::D0, args, &mut output, backend).unwrap();
             routes.push((backend.name().to_string(), output[0]));

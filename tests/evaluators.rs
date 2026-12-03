@@ -1,7 +1,10 @@
 //! Portable fresh-load and heterogeneous batch regressions against original data.
+#[cfg(feature = "native")]
 #[path = "support/fixtures.rs"]
 mod fixtures;
+#[cfg(feature = "native")]
 use oneloop::{ScalarEvaluator, ScalarIntegral};
+#[cfg(feature = "native")]
 use symbolica::domains::float::Complex;
 
 #[test]
@@ -17,6 +20,7 @@ fn eager_initialization_compiles_every_shared_master_body() {
         .unwrap();
 }
 
+#[cfg(feature = "native")]
 #[test]
 fn portable_scalar_caches_and_mixed_batches_match_original_fixtures() {
     std::thread::Builder::new()

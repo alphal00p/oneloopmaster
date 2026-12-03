@@ -186,7 +186,10 @@ fn check_binary64(rows: &[Row]) {
                     TOLERANCE,
                 );
             }
-            for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+            for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit]
+                .into_iter()
+                .filter(|backend| backend.is_available())
+            {
                 let mut output = [C::new(f64::NAN, f64::NAN); 3];
                 evaluate_with_backend(ScalarIntegral::D0, &image, &mut output, backend).unwrap();
                 check(backend.name().to_string(), output[0], TOLERANCE);

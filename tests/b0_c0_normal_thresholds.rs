@@ -67,7 +67,10 @@ fn binary64_errors(family: ScalarIntegral, points: &[Vec<f64>]) -> Vec<(f64, Vec
                     output[0]
                 })
                 .collect();
-            for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+            for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit]
+                .into_iter()
+                .filter(|backend| backend.is_available())
+            {
                 let mut output = [C::new(f64::NAN, f64::NAN); 3];
                 evaluate_with_backend(family, &input, &mut output, backend).unwrap();
                 values.push(output[0]);

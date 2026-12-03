@@ -256,6 +256,9 @@ fn binary64_routes_agree_in_every_labelling() {
                     .map(|[re, im]| Complex::new(re, im))
                     .collect();
                 for route in ["handwritten", "generated", "expression", "symjit"] {
+                    if route == "symjit" && !EvaluationBackend::SymJit.is_available() {
+                        continue;
+                    }
                     let mut output = [Complex::new(f64::NAN, f64::NAN); 3];
                     match route {
                         "handwritten" => handwritten.evaluate(&input, &mut output).unwrap(),

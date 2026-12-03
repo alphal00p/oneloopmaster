@@ -240,6 +240,9 @@ fn expression_and_symjit_backends_match_oneloop() {
             (EvaluationBackend::Expression, BINARY64_TOLERANCE),
             (EvaluationBackend::SymJit, SYMJIT_TOLERANCE),
         ] {
+            if !backend.is_available() {
+                continue;
+            }
             for row in rows() {
                 let mut output = [C::new(f64::NAN, f64::NAN); 3];
                 evaluate_with_backend(row.family, &row.args, &mut output, backend).unwrap();
@@ -563,7 +566,10 @@ fn real_mass_contour_boxes_match_the_vanishing_width_limit() {
                 );
             }
         }
-        for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+        for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit]
+            .into_iter()
+            .filter(|backend| backend.is_available())
+        {
             for (args, expected) in &rows {
                 let mut output = [C::new(f64::NAN, f64::NAN); 3];
                 evaluate_with_backend(ScalarIntegral::D0, args, &mut output, backend).unwrap();
