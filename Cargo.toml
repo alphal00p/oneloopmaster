@@ -9,7 +9,8 @@ publish = false # Development snapshot.
 [features]
 default = ["prebuilt", "native"]
 # Exactly one of `native` and `wasm` selects Symbolica's arithmetic; a build with
-# `default-features = false` names one of them.
+# `default-features = false` names one of them. The two exclude each other in
+# Symbolica's numerics, so `--all-features` does not build: name the features.
 # GMP integers, MPFR floats and SymJIT: every numerical route.
 native = ["symbolica/integer-gmp", "symbolica/float-mpfr", "symbolica/native_code_generation", "dep:symjit"]
 # Symbolica's pure-Rust `wasm` set (Malachite integers, Astro floats), for wasm32

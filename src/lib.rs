@@ -11,11 +11,9 @@ compile_error!(
      in the default features) or the `wasm` feature (pure Rust, no SymJIT). A dependency \
      declared with `default-features = false` names one of them."
 );
-#[cfg(all(feature = "native", feature = "wasm"))]
-compile_error!(
-    "oneloop: the `native` and `wasm` features are mutually exclusive; declare the dependency \
-     with `default-features = false` to select `wasm`."
-);
+// `native` and `wasm` together need no message here: Symbolica's numerics refuse
+// their two backends before this crate is compiled. `--all-features` therefore
+// does not build, and neither does `--no-default-features` without one of them.
 
 mod backend;
 mod branch_selection;
