@@ -73,6 +73,11 @@ def main():
             raise AssertionError("import performed full warmup")
         check_output(module.a0(2, mu_squared=1),
                      (0, [], [2*(1-math.log(2)), 2, 0], 1))
+        if "symjit" not in module.AVAILABLE_BACKENDS:
+            # No SymJIT in this build, so no SymJIT configuration to guard.
+            record["guarded_imports"] = None
+            print("ONELOOP_COLD_JSON " + json.dumps(record))
+            return
         try:
             module.Evaluator("A0", backend="symjit")
         except RuntimeError as error:
@@ -90,6 +95,11 @@ def main():
     module = importlib.import_module("oneloop_native")
     if module.EXPRESSION_INTEROP:
         raise AssertionError("this smoke test requires the standalone extension")
+    if args.backend not in ("auto", *module.AVAILABLE_BACKENDS):
+        # Not built: there is nothing to load cold, and the parent skips the entry.
+        record["backend_resolved"] = None
+        print("ONELOOP_COLD_JSON " + json.dumps(record))
+        return
     record["backend_resolved"] = module.DEFAULT_BACKEND if args.backend == "auto" else args.backend
     # This query is read-only in the core: it cannot make this assertion pass
     # by lazily creating a master symbol, function map, or scalar cache.

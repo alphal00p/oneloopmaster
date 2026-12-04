@@ -12,6 +12,10 @@ class BuildFeatures(unittest.TestCase):
                 return [(z.real, z.imag) for z in values]
 
             self.assertIn(module.DEFAULT_BACKEND, ("native", "expression"))
+            self.assertIn(module.AVAILABLE_BACKENDS, [
+                built + ("expression",) for built in ((), ("native",), ("symjit",), ("native", "symjit"))
+            ])
+            self.assertEqual("native" in module.AVAILABLE_BACKENDS, module.DEFAULT_BACKEND == "native")
             family = family_selector(module, "A0")
             for digits, point in [(16, [2, 1]), (80, [Decimal(2), Decimal(1)])]:
                 evaluator = module.Evaluator(family, prec=digits)
@@ -28,7 +32,24 @@ class BuildFeatures(unittest.TestCase):
                         module.Evaluator(family, prec=digits, backend="native")
                     with self.assertRaisesRegex(ValueError, "generated-evaluators"):
                         module.a0(*point, prec=digits, backend="native")
-            # The compact build still supports an explicitly requested JIT.
-            self.assertEqual(module.a0(2, 1, backend="symjit")[1], 2)
+            if "symjit" in module.AVAILABLE_BACKENDS:
+                # The compact build still supports an explicitly requested JIT.
+                self.assertEqual(module.a0(2, 1, backend="symjit")[1], 2)
+            else:
+                # Without the native Cargo feature every entry point names that
+                # feature and this backend, in binary64 and in arbitrary precision.
+                evaluator = module.Evaluator(family)
+                for request in (
+                    lambda: module.a0(2, 1, backend="symjit"),
+                    lambda: module.a0(2, 1, rebuild=True, backend="symjit"),
+                    lambda: module.a0(Decimal(2), 1, prec=80, backend="symjit"),
+                    lambda: module.Evaluator(family, backend="symjit"),
+                    lambda: module.Evaluator(family, prec=80, backend="symjit"),
+                    lambda: evaluator.evaluate([2, 1], backend="symjit"),
+                    lambda: evaluator.evaluate_batch([[2, 1]], backend="symjit"),
+                ):
+                    with self.assertRaisesRegex(ValueError, "^backend='symjit' requires the native Cargo feature"):
+                        request()
+                self.assertEqual(evaluator.evaluate([2, 1])[1], 2)
 
         on_symbolica_thread(check)

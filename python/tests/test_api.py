@@ -250,6 +250,10 @@ class AdapterTests(unittest.TestCase):
                 backend = "auto" if entry == "direct" else "symjit"
                 record = self.run_standalone_child("D0", entry, backend=backend)
                 self.assertEqual(record["backend_requested"], backend)
+                if record["backend_resolved"] is None:
+                    # The child found no SymJIT in this build (the wasm Cargo feature).
+                    self.assertEqual(backend, "symjit")
+                    self.skipTest("SymJIT requires the native Cargo feature")
                 if backend == "symjit":
                     self.assertEqual(record["backend_resolved"], "symjit")
                 self.assertTrue(record["main_thread"])
@@ -273,6 +277,8 @@ class AdapterTests(unittest.TestCase):
         for entry, guard in (("guard-env", "environment"), ("guard-file", "file")):
             with self.subTest(guard=guard):
                 record = self.run_standalone_child("D0", entry, guard=guard)
+                if record["guarded_imports"] is None:
+                    self.skipTest("SymJIT requires the native Cargo feature")
                 self.assertEqual(record["guarded_imports"], 1)
 
     def test_elementary_calls_and_order(self):
@@ -327,9 +333,8 @@ class AdapterTests(unittest.TestCase):
                             self.assertLess(abs(a - b), 1e-12)
             self.assertAlmostEqual(singles[0][0].real, -0.1520447048200202, places=12)
             # Exercise rebuilding for each available numeric backend.
-            backends = ["symjit", "expression"]
-            if module.DEFAULT_BACKEND == "native":
-                backends.append("native")
+            backends = [name for name in ("symjit", "expression", "native")
+                        if name in module.AVAILABLE_BACKENDS]
             for backend in backends:
                 rebuilt = new_evaluator(module, "B0", rebuild=True, backend=backend)
                 for actual, expected in zip(rebuilt.evaluate(rows[0]), singles[0]):

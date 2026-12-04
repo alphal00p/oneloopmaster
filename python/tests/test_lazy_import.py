@@ -31,15 +31,24 @@ class LazyImport(unittest.TestCase):
             assert result[1:] == (2+0j, 0j)
             precise = module.a0(Decimal(2), mu_squared=Decimal(1), prec=50)
             assert all(v.real.is_finite() and v.imag.is_finite() for v in precise)
-            try:
-                module.a0(2, mu_squared=1, backend='symjit')
-            except RuntimeError as error:
-                assert 'unset SYMJIT_TOML' in str(error), str(error)
+            if 'symjit' in module.AVAILABLE_BACKENDS:
+                try:
+                    module.a0(2, mu_squared=1, backend='symjit')
+                except RuntimeError as error:
+                    assert 'unset SYMJIT_TOML' in str(error), str(error)
+                else:
+                    raise AssertionError('SymJIT configuration guard was bypassed')
+                del os.environ['SYMJIT_TOML']
+                compiled = module.a0(2, mu_squared=1, backend='symjit')
+                assert all(abs(a-b) < 1e-14 for a,b in zip(compiled, result))
             else:
-                raise AssertionError('SymJIT configuration guard was bypassed')
-            del os.environ['SYMJIT_TOML']
-            compiled = module.a0(2, mu_squared=1, backend='symjit')
-            assert all(abs(a-b) < 1e-14 for a,b in zip(compiled, result))
+                # The wasm Cargo feature has no SymJIT to configure or to prepare.
+                try:
+                    module.a0(2, mu_squared=1, backend='symjit')
+                except ValueError as error:
+                    assert 'requires the native Cargo feature' in str(error), str(error)
+                else:
+                    raise AssertionError('a build without SymJIT evaluated backend=symjit')
             assert not module.is_initialized()
         """)
         env = dict(os.environ, ONELOOP_PYTHON_MODULE=MODULE,
