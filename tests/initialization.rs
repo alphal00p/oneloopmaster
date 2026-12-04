@@ -12,6 +12,10 @@ fn first_entries_leave_full_warmup_opt_in() {
         "native",
         "precision",
     ] {
+        // The manual entry is the shared SymJIT evaluator.
+        if entry == "manual" && !oneloop::EvaluationBackend::SymJit.is_available() {
+            continue;
+        }
         let output = std::process::Command::new(std::env::current_exe().unwrap())
             .args([
                 "--ignored",
@@ -94,9 +98,11 @@ fn initialization_child() {
                 let mut result = [Complex::new(f64::NAN, f64::NAN); 3];
                 oneloop::evaluate(family, &row.args, &mut result).unwrap();
                 row.check(&result);
-                let mut clone = ScalarEvaluator::cached(family).unwrap();
-                clone.evaluate(&row.args, &mut result).unwrap();
-                row.check(&result);
+                if oneloop::EvaluationBackend::SymJit.is_available() {
+                    let mut clone = ScalarEvaluator::cached(family).unwrap();
+                    clone.evaluate(&row.args, &mut result).unwrap();
+                    row.check(&result);
+                }
                 let mut batch = [Complex::new(f64::NAN, f64::NAN); 15];
                 oneloop::evaluate_batch(family, &row.args.repeat(5), &mut batch, 5).unwrap();
                 for result in batch.chunks_exact(3) {

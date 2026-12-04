@@ -96,6 +96,32 @@ class PrecisionTests(unittest.TestCase):
                     self.assertGreaterEqual(len(result[0].real.as_tuple().digits), digits - 3)
         on_symbolica_thread(check)
 
+    def test_decimal_outputs_carry_no_more_than_the_requested_digits(self):
+        def check(module):
+            # The requested count bounds the digits in either arithmetic (MPFR's
+            # mantissa or the whole words of Astro's), and each one is a digit of
+            # the result: 32 guard bits leave these well-conditioned values exact
+            # to a unit in the last place.
+            mass = Decimal("0.1")
+            for digits in (20, 30, 50, 100):
+                with self.subTest(prec=digits):
+                    tadpole = module.a0(mass, prec=digits)
+                    bubble = module.b0(Decimal("7.3"), 1, 1, prec=digits)
+                    for value in (*tadpole, *bubble):
+                        self.assert_decimal_complex(value, module)
+                        for component in (value.real, value.imag):
+                            self.assertLessEqual(len(component.as_tuple().digits), digits)
+                    finite = tadpole[0].real
+                    for component in (finite, bubble[0].real, bubble[0].imag):
+                        self.assertEqual(len(component.as_tuple().digits), digits)
+                    with localcontext() as context:
+                        context.prec = digits + 40
+                        expected = mass * (1 - mass.ln())
+                        last_place = Decimal(10) ** (finite.adjusted() - digits + 1)
+                        self.assertLessEqual(abs(finite - expected), last_place)
+                    self.assertEqual(tadpole[1].real, mass)
+        on_symbolica_thread(check)
+
     def test_default_machine_path_and_decimal_selection(self):
         def check(module):
             self.assertTrue(all(isinstance(z, complex) for z in module.a0(2)))

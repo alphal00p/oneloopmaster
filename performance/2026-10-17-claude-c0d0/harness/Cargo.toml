@@ -8,6 +8,8 @@ build = "build.rs"
 [workspace]
 
 [dependencies]
+# As run on 2026-10-17. Against a revision with the `native` and `wasm` Cargo
+# features, add "native" to this list.
 oneloop = { path = "OLM", default-features = false, features = ["generated-evaluators"] }
 symbolica = { version = "3.0.1", default-features = false, features = ["integer-gmp", "float-mpfr", "bincode", "serde", "tracing_max_level_info"] }
 serde_json = "1"

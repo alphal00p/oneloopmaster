@@ -1,5 +1,5 @@
 //! Rebuild portable SymJIT O2 assets without requiring existing embedded blobs.
-//! cargo run --release --no-default-features --example rebuild_evaluators
+//! cargo run --release --no-default-features --features native --example rebuild_evaluators
 #[path = "../tests/support/fixtures.rs"]
 mod fixtures;
 use oneloop::{ScalarEvaluator, ScalarIntegral};

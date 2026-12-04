@@ -326,7 +326,10 @@ fn check_every_route() {
             );
         }
     }
-    for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+    for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit]
+        .into_iter()
+        .filter(|backend| backend.is_available())
+    {
         for (name, arguments, expected) in ROWS {
             let input = arguments.map(|x| Complex::new(x, 0.0));
             let mut output = [Complex::new(0.0, 0.0); 3];

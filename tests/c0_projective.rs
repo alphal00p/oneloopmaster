@@ -150,6 +150,9 @@ fn projective_zero_and_nearby_c0_match_independent_quadrature() {
             compare(&exact, DoubleFloat::from(0.), "1e-27");
             compare(&exact, Float::new(256), "1e-65");
             let rows = rows(&0_f64);
+            if !oneloop::EvaluationBackend::SymJit.is_available() {
+                return;
+            }
             let mut jit = context.jit_evaluator(&calls, &parameters).unwrap();
             for indices in (0..rows.len()).collect::<Vec<_>>().chunks(4) {
                 let input = indices

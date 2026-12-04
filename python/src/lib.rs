@@ -10,6 +10,14 @@
 //! Construction/evaluation remains on the calling thread; no hidden worker or
 //! automatic precision escalation is introduced here.
 
+#[cfg(not(any(feature = "native", feature = "wasm")))]
+compile_error!(
+    "oneloop-python: select one arithmetic configuration: the `native` feature (in the default \
+     features) or the `wasm` feature. A host that declares this dependency with \
+     `default-features = false` forwards one of them from its own features; forwarding \
+     `oneloop/native` or `oneloop/wasm` alone leaves this crate without its choice."
+);
+
 mod precision;
 
 use oneloop::{
@@ -70,9 +78,15 @@ impl BackendChoice {
             Self::Expression => EvaluationBackend::Expression,
         };
         if !backend.is_available() {
-            return Err(PyValueError::new_err(
-                "backend='native' requires the generated-evaluators Cargo feature; use auto or expression, or rebuild with that feature",
-            ));
+            // One message per backend: each is missing for its own Cargo feature.
+            return Err(PyValueError::new_err(match backend {
+                EvaluationBackend::SymJit => {
+                    "backend='symjit' requires the native Cargo feature (GMP, MPFR and SymJIT) and this build selects wasm; use auto or expression, or backend='native' where the generated-evaluators Cargo feature is built"
+                }
+                _ => {
+                    "backend='native' requires the generated-evaluators Cargo feature; use auto or expression, or rebuild with that feature"
+                }
+            }));
         }
         if arbitrary && backend == EvaluationBackend::SymJit {
             return Err(PyValueError::new_err(
@@ -1055,6 +1069,21 @@ fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     }
     module.add("COEFFICIENT_ORDER", (0, -1, -2))?;
     module.add("DEFAULT_BACKEND", backend_name(oneloop::DEFAULT_BACKEND))?;
+    // The names `backend=` accepts in this build, besides "auto" and the alias
+    // "symbolica": "native" needs `generated-evaluators`, "symjit" needs `native`.
+    let available = [
+        EvaluationBackend::Native,
+        EvaluationBackend::SymJit,
+        EvaluationBackend::Expression,
+    ]
+    .into_iter()
+    .filter(|backend| backend.is_available())
+    .map(backend_name)
+    .collect::<Vec<_>>();
+    module.add(
+        "AVAILABLE_BACKENDS",
+        pyo3::types::PyTuple::new(module.py(), available)?,
+    )?;
     module.add(
         "SYMBOLICA_REVISION",
         "a19c760dd567c239f30d87e4e924ca2f8b8457ab",
@@ -1278,13 +1307,16 @@ Citation {
             rational_constants: exact.get_constants().to_vec(),
             eval_complex: exact.map_coeff(&|v| Complex::new(v.re.to_f64(), v.im.to_f64())),
             eval_real: None,
+            #[cfg(feature = "native")]
             jit_real: None,
+            #[cfg(feature = "native")]
             jit_complex: None,
             eval_double_float: None,
             eval_double_float_complex: None,
             eval_arb_prec: None,
             eval_arb_prec_complex: None,
             jit_compile: false,
+            #[cfg(feature = "native")]
             jit_settings: oneloop::jit_settings(),
         })
     }

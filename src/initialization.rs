@@ -29,6 +29,7 @@ pub(crate) fn from_symbolica() {
 }
 
 /// Initialize every OneLOop symbol and all five shared numerical backends.
+/// The SymJIT evaluators are among them only with the `native` Cargo feature.
 ///
 /// This is an optional eager warmup. Ordinary imports and evaluations prepare
 /// only the requested backend on first use. Call this function explicitly to

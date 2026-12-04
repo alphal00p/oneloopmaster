@@ -78,7 +78,10 @@ fn binary64_error(family: ScalarIntegral, point: &[f64]) -> f64 {
         evaluator.evaluate(&input, &mut output).unwrap();
         values.push(output);
     }
-    for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+    for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit]
+        .into_iter()
+        .filter(|backend| backend.is_available())
+    {
         let mut output = [C::new(f64::NAN, f64::NAN); 3];
         evaluate_with_backend(family, &input, &mut output, backend).unwrap();
         values.push(output.to_vec());
@@ -341,7 +344,10 @@ fn route_values(family: ScalarIntegral, point: &[f64]) -> Vec<(String, Vec<C>)> 
         evaluator.evaluate(&input, &mut output).unwrap();
         values.push((format!("native {handwritten} {kallen}"), output));
     }
-    for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+    for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit]
+        .into_iter()
+        .filter(|backend| backend.is_available())
+    {
         let mut output = [C::new(f64::NAN, f64::NAN); 3];
         evaluate_with_backend(family, &input, &mut output, backend).unwrap();
         values.push((format!("{backend:?}"), output.to_vec()));

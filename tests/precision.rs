@@ -4,7 +4,7 @@ use symbolica::{
     atom::{Atom, AtomCore},
     domains::{
         backend::float::Constant,
-        float::{Complex, Float, Real, SingleFloat},
+        float::{Complex, Float, FloatLike, Real, SingleFloat},
     },
     evaluate::ExpressionEvaluator,
 };
@@ -34,6 +34,29 @@ fn real(value: i32, bits: u32) -> C {
 
 fn zeros(bits: u32) -> [C; 3] {
     std::array::from_fn(|_| real(0, bits))
+}
+
+/// Whether an evaluator returned an input unchanged. With MPFR every `Float`
+/// is rounded to the bits of its precision and this is equality. Astro keeps
+/// the whole words of a parsed input and rounds a result to the precision, so
+/// with the wasm feature the two agree to the precision (two bits less).
+fn same(value: &Float, expected: &Float) -> bool {
+    if cfg!(feature = "native") {
+        return value == expected;
+    }
+    let kept = u64::from(value.prec().min(expected.prec()) - 2);
+    let magnitude = if expected.is_negative() {
+        -expected.clone()
+    } else {
+        expected.clone()
+    };
+    let bound = magnitude * Float::with_val(expected.prec(), 0.5).pow(kept);
+    let difference = value.clone() - expected;
+    difference <= bound && -difference <= bound
+}
+
+fn same_complex(value: &C, expected: &C) -> bool {
+    same(&value.re, &expected.re) && same(&value.im, &expected.im)
 }
 
 fn bare_hook(family: ScalarIntegral, bits: u32) -> ExpressionEvaluator<C> {
@@ -194,11 +217,11 @@ fn decimal_inputs_survive_large_integers_tiny_exponents_and_lower_lips() {
             evaluator
                 .evaluate_batch(&arguments, &mut output, 3)
                 .unwrap();
-            assert_eq!(output[1], arguments[0]);
+            assert!(same_complex(&output[1], &arguments[0]));
             assert_ne!(output[1].re, decimal("9007199254740992", bits));
-            assert_eq!(output[4], arguments[2]);
+            assert!(same_complex(&output[4], &arguments[2]));
             assert!(!output[4].re.is_zero());
-            assert_eq!(output[7], arguments[4]);
+            assert!(same_complex(&output[7], &arguments[4]));
             assert!(!output[7].im.is_zero());
             assert!(output[7].im.is_negative());
 
@@ -307,7 +330,7 @@ fn bare_master_float_callbacks_preserve_1000_decimal_digits() {
                 assert_close(&actual[tag], &expected[tag], 1000, "bare Float hook");
             }
             if family == ScalarIntegral::A0 {
-                assert_eq!(actual[1].im, arguments[0].im);
+                assert!(same(&actual[1].im, &arguments[0].im));
             }
             if family == ScalarIntegral::C0 {
                 // A second point exercises genuinely complex dilogarithms,
@@ -452,9 +475,10 @@ fn equal_mass_triangle_zero_root_has_physical_lips_at_machine_and_110_digits() {
                         "s/m²={ratio}, m²={mass_squared}, mu²={scale_squared}, momentum slot={position}"
                     );
                     let machine_input = arguments.map(|value| Complex::new(f64::from(value), 0.));
-                    for backend in [Native, Expression, SymJit].into_iter().filter(|backend| {
-                        *backend != Native || cfg!(feature = "generated-evaluators")
-                    }) {
+                    for backend in [Native, Expression, SymJit]
+                        .into_iter()
+                        .filter(|backend| backend.is_available())
+                    {
                         let mut actual = [Complex::new(0., 0.); 3];
                         oneloop::evaluate_with_backend(
                             family,

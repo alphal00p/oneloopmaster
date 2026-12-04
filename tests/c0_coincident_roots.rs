@@ -110,7 +110,10 @@ fn check_every_route() {
                 BINARY64,
             );
         }
-        for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+        for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit]
+            .into_iter()
+            .filter(|backend| backend.is_available())
+        {
             let mut output = [Complex::new(0.0, 0.0); 3];
             evaluate_with_backend(ScalarIntegral::C0, &input, &mut output, backend).unwrap();
             check(format!("{label}: {}", backend.name()), error(output[0]), BINARY64);

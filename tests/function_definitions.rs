@@ -171,6 +171,7 @@ fn explicit_constants_preserve_nested_tagged_calls_and_inspection() {
     assert_eq!(consumed, bytes.len());
     assert_eq!(restored.get_input_len(), 1);
     assert_eq!(restored.get_output_len(), 1);
+    #[cfg(feature = "native")]
     let mut compiled = restored
         .jit_compile(
             symbolica::evaluate::JITCompilationSettings::new()
@@ -192,11 +193,14 @@ fn explicit_constants_preserve_nested_tagged_calls_and_inspection() {
             .map_coeff(&|c| Complex::new(c.re.to_f64(), c.im.to_f64()));
     for input in [Complex::new(0.25, 0.), Complex::new(-0.5, 0.125)] {
         let expected = expected.evaluate_single(&[input]);
+        #[cfg(feature = "native")]
         let mut output = [Complex::new(0., 0.)];
+        #[cfg(feature = "native")]
         compiled.evaluate(&[input], &mut output);
         for actual in [
             actual.evaluate_single(&[input]),
             restored.evaluate_single(&[input]),
+            #[cfg(feature = "native")]
             output[0],
         ] {
             let delta = actual - expected;
@@ -235,6 +239,7 @@ fn functions_capture_global_inputs_and_shadow_only_their_own_parameters() {
     }
 }
 
+#[cfg(feature = "native")]
 #[test]
 fn jit_lowering_preserves_complex_branches_in_nested_and_restored_evaluators() {
     let x = symbol!("jit_lowering_x");
@@ -370,6 +375,7 @@ fn helpers_preserve_the_original_floating_point_sum_order() {
     );
 }
 
+#[cfg(feature = "native")]
 #[test]
 fn jit_square_root_callback_preserves_extreme_finite_scales() {
     let z = symbol!("jit_sqrt_scale_argument").to_atom();

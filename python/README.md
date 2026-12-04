@@ -119,8 +119,18 @@ share versioned dependencies without Symbolica source overrides.
 The supplied lockfiles record the standalone and shared-host dependency resolutions.
 
 The core and adapter dependencies use `default-features = false` for Symbolica,
-explicitly retaining `tracing_max_level_info`, `integer-gmp`, `float-mpfr`,
-`native_code_generation`, and `bincode`. Symbolica's optional `faster_alloc`
+explicitly retaining `tracing_max_level_info` and `bincode`. The adapter's
+`native` feature (in its default features) forwards `oneloop/native`, which
+adds `integer-gmp`, `float-mpfr` and `native_code_generation`; its `wasm`
+feature forwards `oneloop/wasm` for a build without GMP, MPFR and SymJIT.
+On a development machine the standalone extension takes that feature
+directly, and the test suite then skips what needs SymJIT:
+
+```sh
+maturin develop --release --no-default-features --features extension-module,wasm
+```
+
+Symbolica's optional `faster_alloc`
 global mimalloc allocator is excluded; this standalone build uses Rust's system
 allocator. The earlier sequential-thread crash was traced to mimalloc during
 PyO3 constructor-string extraction, before evaluator construction. With this
@@ -185,6 +195,10 @@ return Python `complex` values through the expression interpreter by default,
 or direct Rust arithmetic when built with `generated-evaluators`.
 Select `backend="symjit"` for the prepared SymJIT O2 path, or
 `backend="expression"` for the transparent Symbolica expression interpreter.
+`AVAILABLE_BACKENDS` is the tuple of backend names a build has, out of
+`"native"` (Cargo feature `generated-evaluators`), `"symjit"` (Cargo feature
+`native`) and `"expression"`; a request for one that is not built raises a
+`ValueError` naming the backend and its feature.
 Higher precision or Decimal inputs use the arbitrary-precision path below.
 The direct functions have these argument orders:
 
@@ -428,8 +442,12 @@ anything in an existing community checkout. A compatible host can depend on the
 adapter with:
 
 ```toml
-oneloop-python = { path = "../oneloopmaster/python", default-features = false, features = ["community"] }
+oneloop-python = { path = "../oneloopmaster/python", default-features = false, features = ["community", "native"] }
 ```
+
+Exactly one of `native` and `wasm` is required; a host with both builds
+forwards them from its own features, to this crate and to `oneloop` if it
+depends on that too. With neither the adapter stops with a `compile_error!`.
 
 The host must resolve a single compatible Symbolica/PyO3 dependency graph and
 select Numerica from the pinned Symbolica revision at its own Cargo build root. Link this Rust library into that host; do not also load a standalone

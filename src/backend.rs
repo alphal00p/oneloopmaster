@@ -9,6 +9,7 @@ pub enum EvaluationBackend {
     /// Ahead-of-time generic Rust with no runtime expression evaluator.
     Native,
     /// The prepared binary64 SymJIT O2 evaluator (no arbitrary precision).
+    /// It requires the `native` Cargo feature.
     SymJit,
     /// Symbolica's native expression interpreter, also supporting Float.
     Expression,
@@ -19,7 +20,8 @@ impl EvaluationBackend {
     pub const fn is_available(self) -> bool {
         match self {
             Self::Native => cfg!(feature = "generated-evaluators"),
-            Self::SymJit | Self::Expression => true,
+            Self::SymJit => cfg!(feature = "native"),
+            Self::Expression => true,
         }
     }
 
@@ -43,12 +45,12 @@ pub const DEFAULT_BACKEND: EvaluationBackend = EvaluationBackend::Expression;
 type C = Complex<f64>;
 struct NativeBackend {
     evaluator: NativeEvaluator<f64>,
-    group: crate::evaluators::CoefficientGroups,
+    group: crate::coefficient_groups::CoefficientGroups,
 }
 static NATIVE: [OnceLock<Mutex<NativeBackend>>; 5] = [const { OnceLock::new() }; 5];
 struct ExpressionBackend {
     evaluator: ExpressionEvaluator<C>,
-    group: crate::evaluators::CoefficientGroups,
+    group: crate::coefficient_groups::CoefficientGroups,
 }
 static EXPRESSION: [OnceLock<Mutex<ExpressionBackend>>; 5] = [const { OnceLock::new() }; 5];
 
@@ -58,7 +60,7 @@ fn expression(family: ScalarIntegral) -> &'static Mutex<ExpressionBackend> {
             evaluator: crate::masters::exact_evaluator(family)
                 .clone()
                 .map_coeff(&|v| C::new(v.re.to_f64(), v.im.to_f64())),
-            group: crate::evaluators::CoefficientGroups::new(),
+            group: crate::coefficient_groups::CoefficientGroups::new(),
         })
     })
 }
@@ -82,7 +84,7 @@ fn native(family: ScalarIntegral) -> Result<&'static Mutex<NativeBackend>, Strin
     }
     let value = Mutex::new(NativeBackend {
         evaluator: NativeEvaluator::new(family)?,
-        group: crate::evaluators::CoefficientGroups::new(),
+        group: crate::coefficient_groups::CoefficientGroups::new(),
     });
     // Concurrent creation is harmless; constants and workspaces are independent.
     let _ = NATIVE[family as usize].set(value);

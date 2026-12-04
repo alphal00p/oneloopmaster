@@ -224,7 +224,10 @@ fn binary64_and_double_float_routes_match_the_references() {
                         TOLERANCE,
                     );
                 }
-                for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+                for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit]
+                    .into_iter()
+                    .filter(|backend| backend.is_available())
+                {
                     let mut output = [C::new(f64::NAN, f64::NAN); 3];
                     evaluate_with_backend(row.family, &image, &mut output, backend).unwrap();
                     check(backend.name().to_string(), output[0], TOLERANCE);

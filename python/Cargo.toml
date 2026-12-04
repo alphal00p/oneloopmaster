@@ -11,7 +11,10 @@ name = "oneloop_native"
 crate-type = ["rlib", "cdylib"]
 
 [features]
-default = ["extension-module", "prebuilt"]
+default = ["extension-module", "prebuilt", "native"]
+# Exactly one of the two, as in oneloop: GMP, MPFR and SymJIT, or Symbolica's pure-Rust set.
+native = ["oneloop/native"]
+wasm = ["oneloop/wasm"]
 prebuilt = ["oneloop/prebuilt"]
 generated-evaluators = ["oneloop/generated-evaluators"]
 extension-module = ["pyo3/extension-module", "pyo3/abi3-py39"]
@@ -20,7 +23,7 @@ community = ["symbolica/python_export"]
 [dependencies]
 oneloop = { path = "..", default-features = false }
 pyo3 = "0.28"
-symbolica = { version = "3.0.1", default-features = false, features = ["tracing_max_level_info", "integer-gmp", "float-mpfr", "native_code_generation", "bincode"] }
+symbolica = { version = "3.0.1", default-features = false, features = ["tracing_max_level_info", "bincode"] }
 
 [patch.crates-io]
 # Use the current upstream Symbolica community API.

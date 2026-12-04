@@ -24,10 +24,12 @@ class BackendSelection(unittest.TestCase):
         def check(module):
             if module.DEFAULT_BACKEND != "native":
                 self.skipTest("requires generated-evaluators")
+            # Without SymJIT (the wasm Cargo feature) the interpreter is the reference.
+            reference = "symjit" if "symjit" in module.AVAILABLE_BACKENDS else "expression"
             for kind, rows in read_fixture_groups().items():
                 family = FAMILIES[kind]
                 native = module.Evaluator(family_selector(module, family), backend="native")
-                jit = module.Evaluator(family_selector(module, family), backend="symjit")
+                jit = module.Evaluator(family_selector(module, family), backend=reference)
                 expression = module.Evaluator(family_selector(module, family), backend="expression")
                 inputs = [arguments for _, arguments, _, _ in rows]
                 native_batch = native.evaluate_batch(inputs)
@@ -83,7 +85,8 @@ class BackendSelection(unittest.TestCase):
                 self.skipTest("requires generated-evaluators")
             machine_rows = [[1.125 + index / 1024, 4.75] for index in range(1024)]
             native = module.Evaluator(family_selector(module, "A0"), backend="native")
-            expected = module.Evaluator(family_selector(module, "A0"), backend="symjit").evaluate_batch(machine_rows)
+            reference = "symjit" if "symjit" in module.AVAILABLE_BACKENDS else "expression"
+            expected = module.Evaluator(family_selector(module, "A0"), backend=reference).evaluate_batch(machine_rows)
             actual = native.evaluate_batch(machine_rows)
             self.assertEqual(len(actual), 1024)
             for a, b in zip(actual, expected):
@@ -102,7 +105,10 @@ class BackendSelection(unittest.TestCase):
         def check(module):
             self.assertIn(module.DEFAULT_BACKEND, ("native", "symjit", "expression"))
             evaluator = module.Evaluator(family_selector(module, "A0"), backend=module.DEFAULT_BACKEND)
-            backends = ["symjit", "expression", "symbolica", "auto"]
+            symjit = "symjit" in module.AVAILABLE_BACKENDS
+            backends = ["expression", "symbolica", "auto"]
+            if symjit:
+                backends.insert(0, "symjit")
             if module.DEFAULT_BACKEND == "native":
                 backends.append("native")
             for backend in backends:
@@ -111,18 +117,20 @@ class BackendSelection(unittest.TestCase):
             self.assertEqual(evaluator.backend, module.DEFAULT_BACKEND)
             self.assertEqual(module.Evaluator(family_selector(module, "A0"), backend="symbolica").backend, "expression")
             self.assertEqual(module.Evaluator(family_selector(module, "A0")).backend, "auto")
+            # SymJIT declines arbitrary precision; a build without it names its Cargo feature.
+            rejection = "binary64" if symjit else "backend='symjit' requires the native Cargo feature"
             for value in (Decimal("2"), 2**53 + 1, module.DecimalComplex("2", "-1e-1000")):
-                with self.assertRaisesRegex(ValueError, "binary64"):
+                with self.assertRaisesRegex(ValueError, rejection):
                     module.a0(value, backend="symjit")
-                with self.assertRaisesRegex(ValueError, "binary64"):
+                with self.assertRaisesRegex(ValueError, rejection):
                     evaluator.evaluate([value, 1], backend="symjit")
-            with self.assertRaisesRegex(ValueError, "binary64"):
+            with self.assertRaisesRegex(ValueError, rejection):
                 module.a0(2, mu_squared=Decimal(1), backend="symjit")
-            with self.assertRaisesRegex(ValueError, "binary64"):
+            with self.assertRaisesRegex(ValueError, rejection):
                 module.Evaluator(family_selector(module, "A0"), prec=32, backend="symjit")
-            with self.assertRaisesRegex(ValueError, "binary64"):
+            with self.assertRaisesRegex(ValueError, rejection):
                 evaluator.evaluate_batch([], prec=1000, backend="symjit")
-            with self.assertRaisesRegex(ValueError, "binary64"):
+            with self.assertRaisesRegex(ValueError, rejection):
                 evaluator.evaluate_batch([[2.0, 1.0], [Decimal(2), 1]], backend="symjit")
             for backend in (module.DEFAULT_BACKEND, "expression", "auto"):
                 values = evaluator.evaluate([Decimal("2"), 1], backend=backend)

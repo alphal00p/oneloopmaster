@@ -92,7 +92,9 @@ fn native_startup_child() {
                 oneloop::ScalarIntegral::C0,
                 oneloop::ScalarIntegral::D0,
             ] {
-                let _ = oneloop::ScalarEvaluator::cached(family).unwrap();
+                if oneloop::EvaluationBackend::SymJit.is_available() {
+                    let _ = oneloop::ScalarEvaluator::cached(family).unwrap();
+                }
             }
             oneloop::initialize().unwrap(); // Explicit full warmup is optional.
             assert!(oneloop::is_initialized());

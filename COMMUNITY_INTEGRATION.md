@@ -38,8 +38,10 @@ is `fb845d34`; a consuming host must also carry the documented numerica/graphica
 and SymJIT overrides. See [patches/README.md](patches/README.md).
 
 Core and adapter manifests disable Symbolica default features and explicitly
-retain `tracing_max_level_info`, `integer-gmp`, `float-mpfr`,
-`native_code_generation`, and `bincode`; community mode additionally enables
+retain `tracing_max_level_info` and `bincode`; their `native` feature (in the
+default features) adds `integer-gmp`, `float-mpfr` and
+`native_code_generation`, and their `wasm` feature Symbolica's `wasm` set
+instead, without SymJIT. Community mode additionally enables
 `python_export`. This excludes the optional `faster_alloc` global mimalloc
 allocator. A sequential-thread crash was traced to that allocator during PyO3
 argument extraction, before evaluator construction; the system-allocator rebuild

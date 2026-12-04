@@ -1,4 +1,5 @@
 //! Public manually composed JIT API, independent of the scalar-family wrappers.
+#![cfg(feature = "native")]
 use oneloop::{JitEvaluator, OneLoopExpressions};
 use symbolica::prelude::*;
 

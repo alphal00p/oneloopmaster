@@ -56,7 +56,8 @@ Feynkit initialization. OneLOop's hook performs no numerical work: formulas and
 each requested numerical backend remain lazy. The Symbolica state inventory
 registers only the lightweight master and JIT callbacks.
 Add the `oneloop-python` dependency with `default-features = false` and
-`features = ["community"]`; the Rust library name is `oneloop_native`.
+`features = ["community"]`, and forward one of its `native` and `wasm`
+features from the host's own; the Rust library name is `oneloop_native`.
 The public package at `python/symbolica/community/hepkit/oneloop/__init__.py` imports
 `symbolica.community.hepkit_oneloop_native`. Keep its type hints alongside it in
 `__init__.pyi`, merging the master evaluator and reducer APIs in the full distribution.
@@ -73,8 +74,18 @@ OneLOop's cache assets. Dependency-manifest patches do not propagate. Check
 `cargo tree -d` / `cargo metadata` for a single Symbolica and Numerica package;
 matching Python version strings alone does not establish shared state. A future
 community-wide dependency update must also regenerate OneLOop's version-bound
-cache assets. Native JIT is currently required by OneLOop; a WASM host must gate
-this module until that dependency is made optional.
+cache assets. SymJIT belongs to the `native` feature. With `wasm` (see the
+[README](README.md#arithmetic-configurations-native-and-wasm)) the crates build
+for `wasm32-unknown-emscripten` without it: the generated kernels, the
+expression interpreter and the master callbacks remain, and `backend="symjit"`
+raises a `ValueError` that names the backend and the `native` feature. The
+module constant `AVAILABLE_BACKENDS` lists the backends of a build. A host
+forwards `oneloop-python/wasm` as well as `oneloop/wasm`; the adapter stops
+with a `compile_error!` if it is given neither feature. Only the core crate
+has run on that target; the adapter passes `cargo check` for it against
+Pyodide's cross Python and has not been linked or run there. Built with
+`wasm` on x86-64 Linux its Python suite passes. STATUS.md (2026-12-03) lists
+what `Float` computes differently on Symbolica's Astro backend.
 
 ## Composition with Feynkit
 

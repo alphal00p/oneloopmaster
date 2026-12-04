@@ -2,7 +2,16 @@ use super::*;
 use symbolica::{
     domains::{float::Complex, rational::Rational},
     parse,
+    printer::{ColorMode, PrintOptions},
 };
+
+/// Symbolica's default notation without colour. `to_string` colours its output
+/// where stdout is a terminal (and with `SYMBOLICA_COLOR`), which splits the
+/// text these tests look for; Emscripten's stdout always is one.
+fn plain(atom: &Atom) -> String {
+    atom.printer(PrintOptions::new().color_mode(ColorMode::Never))
+        .to_string()
+}
 
 #[test]
 fn removable_log_limit_is_finite() {
@@ -160,7 +169,7 @@ fn a0_matches_the_existing_rust_reference() {
 fn b0_is_a_transparent_native_expression() {
     let coefficients =
         b0(&parse!("p2"), &parse!("m0"), &parse!("m1"), &parse!("mu2")).into_coefficients();
-    let printed = coefficients[0].to_string();
+    let printed = plain(&coefficients[0]);
 
     assert!(printed.contains("if("));
     assert!(printed.contains("log("));
@@ -272,7 +281,7 @@ fn b0_matches_existing_reference_and_elementary_limits() {
 fn db0_is_a_transparent_native_expression() {
     let coefficients =
         db0(&parse!("p2"), &parse!("m0"), &parse!("m1"), &parse!("mu2")).into_coefficients();
-    let printed = coefficients[0].to_string();
+    let printed = plain(&coefficients[0]);
 
     assert!(printed.contains("if("));
     assert!(printed.contains("log("));
@@ -395,7 +404,7 @@ fn scaleless_db0_is_not_silently_zero() {
 fn b1_is_a_transparent_native_expression() {
     let coefficients =
         b1(&parse!("p2"), &parse!("m0"), &parse!("m1"), &parse!("mu2")).into_coefficients();
-    let printed = coefficients[0].to_string();
+    let printed = plain(&coefficients[0]);
 
     assert!(printed.contains("if("));
     assert!(printed.contains("log("));

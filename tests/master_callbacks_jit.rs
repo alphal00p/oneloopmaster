@@ -1,4 +1,5 @@
 //! Bare public-master outer JIT: automatic callbacks, never a native FunctionMap.
+#![cfg(feature = "native")]
 #[path = "support/fixtures.rs"]
 mod fixtures;
 

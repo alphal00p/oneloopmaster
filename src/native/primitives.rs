@@ -287,7 +287,6 @@ impl NativeFloat for Float {
         self.is_sign_negative()
     }
     fn hypot(&self, other: &Self) -> Self {
-        use symbolica::domains::backend::float::MultiPrecisionFloat;
         if self.is_finite() && other.is_finite() {
             if !self.is_fully_zero() && other.is_fully_zero() {
                 return self.norm();
@@ -309,11 +308,17 @@ impl NativeFloat for Float {
             }
         }
         // Keep MPFR's established NaN/Inf precedence and both-zero behavior.
-        MultiPrecisionFloat::with_val(
-            self.prec().max(other.prec()),
-            self.as_raw().hypot_ref(other.as_raw()),
-        )
-        .into()
+        #[cfg(feature = "native")]
+        {
+            use symbolica::domains::backend::float::MultiPrecisionFloat;
+            MultiPrecisionFloat::with_val(
+                self.prec().max(other.prec()),
+                self.as_raw().hypot_ref(other.as_raw()),
+            )
+            .into()
+        }
+        #[cfg(not(feature = "native"))]
+        special_hypot(self, other)
     }
     fn dilog(z: &C<Self>) -> C<Self> {
         let bits = z.re.get_precision().max(z.im.get_precision());
@@ -332,6 +337,27 @@ impl NativeFloat for Float {
         (rational.denominator() == 1)
             .then(|| rational.numerator().to_i64())
             .flatten()
+    }
+}
+
+/// `mpfr_hypot` where an argument is not finite or both are zero, for the
+/// arithmetic without MPFR: an infinite argument gives `+inf`, also beside a
+/// NaN; otherwise a NaN gives NaN; two zeros of either sign give `+0`. The
+/// result has the larger of the two precisions. With MPFR, the primitive
+/// integration target holds this to `mpfr_hypot` itself.
+#[doc(hidden)]
+#[cfg(any(not(feature = "native"), test))]
+#[cfg_attr(feature = "native", allow(dead_code))]
+pub fn special_hypot(x: &Float, y: &Float) -> Float {
+    let bits = x.prec().max(y.prec());
+    let nan = |value: &Float| value.as_raw().is_nan();
+    let infinite = |value: &Float| !value.is_finite() && !nan(value);
+    if infinite(x) || infinite(y) {
+        Float::with_val(bits, f64::INFINITY)
+    } else if nan(x) || nan(y) {
+        Float::with_val(bits, f64::NAN)
+    } else {
+        Float::new(bits)
     }
 }
 

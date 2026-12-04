@@ -15,7 +15,7 @@ prebuilt = ["oneloop-python/prebuilt"]
 generated-evaluators = ["oneloop-python/generated-evaluators"]
 
 [dependencies]
-oneloop-python = { path = "..", default-features = false, features = ["community"] }
+oneloop-python = { path = "..", default-features = false, features = ["community", "native"] }
 pyo3 = { version = "0.28", features = ["extension-module", "abi3-py39"] }
 symbolica = { version = "3.0.1", default-features = false, features = ["python_export", "tracing_max_level_info", "integer-gmp", "float-mpfr", "native_code_generation", "bincode"] }
 

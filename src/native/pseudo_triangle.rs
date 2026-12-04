@@ -50,7 +50,7 @@ use super::NativeEvaluator;
 use super::primitives::{C, NativeFloat, add, inverse, mul};
 use crate::ScalarIntegral;
 use std::cell::RefCell;
-use symbolica::domains::float::{Float, Numeric, Real, RealLike, SingleFloat};
+use symbolica::domains::float::{Float, FloatLike, Real, RealLike, SingleFloat};
 use symbolica::domains::rational::Rational;
 
 /// `(invariant, propagator i, propagator j)`: the legs `p1..p4` and the
