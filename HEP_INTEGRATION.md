@@ -78,10 +78,14 @@ cache assets. SymJIT belongs to the `native` feature. With `wasm` (see the
 [README](README.md#arithmetic-configurations-native-and-wasm)) the crates build
 for `wasm32-unknown-emscripten` without it: the generated kernels, the
 expression interpreter and the master callbacks remain, and `backend="symjit"`
-reports the configuration. Only the core crate has run on that target; the
-adapter passes `cargo check` for it against Pyodide's cross Python and has not
-been linked or run. STATUS.md (2026-12-03) lists what `Float` computes
-differently on Symbolica's Astro backend.
+raises a `ValueError` that names the backend and the `native` feature. The
+module constant `AVAILABLE_BACKENDS` lists the backends of a build. A host
+forwards `oneloop-python/wasm` as well as `oneloop/wasm`; the adapter stops
+with a `compile_error!` if it is given neither feature. Only the core crate
+has run on that target; the adapter passes `cargo check` for it against
+Pyodide's cross Python and has not been linked or run there. Built with
+`wasm` on x86-64 Linux its Python suite passes. STATUS.md (2026-12-03) lists
+what `Float` computes differently on Symbolica's Astro backend.
 
 ## Composition with Feynkit
 

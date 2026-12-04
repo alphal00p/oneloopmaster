@@ -886,7 +886,12 @@ Where a host selects Symbolica's arithmetic itself and names neither, the
 crate stops with a `compile_error!` that says so, rather than building
 without SymJIT unasked. With both, or with no arithmetic selected anywhere,
 Symbolica's numerics stop the build first: its backends are mutually
-exclusive.
+exclusive. `cargo check --all-features` and a bare `--no-default-features`
+therefore do not build this crate, which they did before the two features
+existed: name the features, as in `--features generated-evaluators,rust-codegen`
+beside the default `native`, or `--no-default-features --features wasm,generated-evaluators`.
+`oneloop-python` has the same pair and the same `compile_error!`; a host
+forwards both crates' features.
 
 ```toml
 oneloop = { git = "https://github.com/alphal00p/oneloopmaster", branch = "main", default-features = false, features = ["wasm", "generated-evaluators"] }
@@ -916,24 +921,31 @@ The error names the feature and the backends that remain
 names so that code that mentions them compiles in both configurations; query
 `is_available()` before choosing SymJIT.
 
-The only MPFR call of the crate, `NativeFloat::hypot` of `Float` where an
+The only MPFR call of the core crate, `NativeFloat::hypot` of `Float` where an
 argument is not finite or both are zero, has a pure-Rust definition with
 `mpfr_hypot`'s results: an infinite argument gives `+inf` also beside a NaN, a
 NaN otherwise gives NaN, two zeros of either sign give `+0`, at the larger of
 the two precisions (`tests/native_primitives.rs`, in both configurations; with
-MPFR also against `mpfr_hypot`).
+MPFR also against `mpfr_hypot`). The Python adapter has one more: the decimal
+text of a `Float` result is MPFR's `to_string_radix` with `native` and
+`Float`'s own formatter with `wasm`, since Astro's `to_string_radix` prints
+every stored digit whatever the count
+(`python/tests/test_precision.py`).
 
 Binary64 and `DoubleFloat` results do not depend on the configuration: on a
 host the 72 such rows of [`tests/arithmetic_parity.rs`](tests/arithmetic_parity.rs)
-are equal bit for bit, and on wasm32 all but two binary64 D0 rows, which differ
-by one unit in the last place of a real part and in a rounding residue of an
-imaginary part (the kernels call the C library's elementary functions, and the
-targets have different ones). `Float` runs
+are equal bit for bit. They do depend on the target, because the kernels call
+the C library's elementary functions and the targets have different ones: of
+these 72 rows, wasm32 returns all but two binary64 D0 rows bit for bit, which
+differ by one unit in the last place of a real part and in a rounding residue
+of an imaginary part, and other points can differ in either carrier. `Float` runs
 on Astro instead of MPFR and is not equal bit for bit: Astro keeps a precision
 in whole words (64 bits on a 64-bit target, 32 on wasm32). The test holds the
 B0, C0 and D0 kernels of `NativeEvaluator` at 128 to 1024 bits to values of the
-`native` configuration, at top-loop points that include thresholds and
-invariants 1e8 apart, to within 16 bits of the tracked precision; run it with
+`native` configuration, at 36 top-loop points that include thresholds and
+invariants 1e8 apart, to within 16 bits of the tracked precision, a tolerance
+that fits these points; the `native` build on x86-64 Linux, which wrote the
+values, has to reproduce all 216 rows exactly. Run it with
 `-- --nocapture` for the agreement per family and carrier. Elsewhere `Float`
 with Astro can be less accurate or much slower than with MPFR: at a pair
 exactly at its threshold a four-mass box keeps about half its bits (and tracks

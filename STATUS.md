@@ -21,7 +21,9 @@ called `mpfr_hypot`.
   selects Symbolica's arithmetic itself and names neither, the crate stops
   with a `compile_error!`, since a silent choice would have removed SymJIT
   from a host that expects it. With both, Symbolica's numerics stop the
-  build (their backends are mutually exclusive). Selecting by target
+  build (their backends are mutually exclusive), so `cargo check
+  --all-features` and a bare `--no-default-features`, which built before, do
+  not: the features are named. Selecting by target
   (`[target.'cfg(...)'.dependencies]`) would need no such change, but the
   pure-Rust configuration could not be built or tested on a host, and a host
   build that selects `symbolica/wasm` through its other dependencies (RustFlow
@@ -42,8 +44,15 @@ called `mpfr_hypot`.
   SymJIT module to `src/coefficient_groups.rs`, unchanged.
 - Tests that need SymJIT are built with `native` or skip the SymJIT route
   where `is_available()` is false; with `native` they run as before.
-- `oneloop-python` forwards `native` (default) and `wasm`; the development
-  host selects `native`.
+- `oneloop-python` forwards `native` (default) and `wasm` and stops with a
+  `compile_error!` for neither; the development host selects `native`.
+  Without SymJIT, `backend="symjit"` raises a `ValueError` that names the
+  backend and the `native` feature, and the module constant
+  `AVAILABLE_BACKENDS` lists the backends of the build. A Decimal result
+  carries the requested digits in both arithmetics: Astro's
+  `to_string_radix` ignores the count and printed every stored digit (for
+  `a0(Decimal("0.1"), prec=20)` 38 digits, the last eight not digits of the
+  value), so the adapter formats through `Float` there.
 
 With `native`, release, against cb60f3d: with `generated-evaluators` the 364
 tests of cb60f3d have the same outcomes (352 pass, 4 fail, 8 are ignored) and
@@ -54,8 +63,12 @@ lockfile), all in binary64:
 `nearly_coincident_triangle_roots_match_oneloop_on_every_route`,
 `contour_box_with_a_double_real_pole_is_not_silently_wrong`,
 `contour_boxes_with_unresolved_charts_are_not_silently_wrong` and
-`expression_and_symjit_backends_match_oneloop`. The Python suite of
-`python/host` passes (39 tests, 6 skipped).
+`expression_and_symjit_backends_match_oneloop`. The Python suite (40
+tests) passes with the standalone extension (16 skipped, and 12 with
+`generated-evaluators`) and with `python/host` (6 skipped). `python/host`
+with `generated-evaluators` does not compile, on cb60f3d either: its
+manifest pins Symbolica f514a7fe, and `src/native/pseudo_triangle.rs` uses a
+later `Float` interface.
 
 ### What the `wasm` feature computes
 
@@ -72,15 +85,35 @@ modulus, release builds:
 | `wasm` feature, `wasm32-unknown-emscripten` under Node 24 | 34 of 36 equal, the other two (D0) to 51 bits | 36 of 36 equal | the same figures |
 
 The least `Float` agreement is at the soft limit `C0(0, b (1 + 2^-30), b)`,
-where the kernels themselves track 97, 225, 481 and 993 bits; over all rows
-the agreement stays within 4 to 13 bits of the tracked precision, and the test
-allows 16. Of the 144 `Float` rows, 112 are the same decimal digits on wasm32
+where the kernels themselves track 97, 225, 481 and 993 bits; over these 216
+rows the agreement stays within 4 to 13 bits of the tracked precision, and the
+test allows 16. Of the 144 `Float` rows, 112 are the same decimal digits on wasm32
 and on the host with the `wasm` feature. The two binary64 D0 rows differ by a
 rounding residue of the imaginary part below threshold and by one unit in the
 last place; the C library's elementary functions differ between the targets.
 
-Binary64 and `DoubleFloat` do not depend on the arithmetic. `Float` does, and
-outside those points the test suite shows where.
+The test asserts three things. The build that wrote the reference, `native`
+on x86-64 Linux with glibc, has to reproduce all 216 rows character for
+character (it does in release and debug builds with Rust 1.99.1 and in
+release with 1.98.1). Every other build is
+held to the tolerances: 40 bits in binary64, 92 in `DoubleFloat`, and in
+`Float` the precision tracked for the larger part of a coefficient less 16
+bits. And the precision a build tracks for that part may be at most 8 bits
+below the reference's, so that losing precision does not lower the
+requirement; with Astro it is one bit below at most. The 16 bits fit these
+36 points. The measure compares a coefficient with the precision of its
+larger part, and a smaller part can be the less precise one: for
+`B0(4 + 2^-40; 1, 1)` at 128 bits both arithmetics track the imaginary part,
+2^-20 of the real one, at 91 bits and the real part at 128, they agree to 91
+and to 128 bits in the two parts, and the measure reads 111 bits (106 at
+`4 + 2^-50`, where the imaginary part is tracked at 81). Such a point needs
+its parts compared one by one.
+
+Binary64 and `DoubleFloat` do not depend on the arithmetic: on one target the
+two features give the same bits. They depend on the target, whose C library
+supplies the elementary functions, so between x86-64 and wasm32 they are not
+reproducible bit for bit in general, in either carrier. `Float` depends on
+the arithmetic, and outside those points the test suite shows where.
 
 With `--no-default-features --features wasm,generated-evaluators` on x86-64
 Linux, release, the suite has 360 tests; nine of the `native` suite need
@@ -106,6 +139,17 @@ On wasm32 under Node, the 25 test files that start no thread there ran
 tensor and small-momentum files and `backend_features`). Of the 111 tests of
 24 files, 107 pass, 3 are ignored and the signed-zero test fails as on the
 host; `tests/native_dilog.rs` was stopped after 23 minutes without a result.
+Of the library's 91 unit tests there, 77 pass and one is ignored; twelve
+fail for the missing thread and `double_double_d0_thresholds` as on the
+host. Two of the files that start a thread, `tests/initialization.rs` and
+`tests/native_startup.rs`, fail there earlier, for the child process they
+start (`no /proc/self/exe available`).
+
+Three unit tests, `b0_`, `b1_` and `db0_is_a_transparent_native_expression`,
+looked for `if(` in `Atom::to_string()`. Symbolica colours that output where
+stdout is a terminal, which Emscripten's always is, and the escape sequences
+split the text, so the three failed on wasm32 (and fail with `native` under
+`SYMBOLICA_COLOR=1`). They print without colour now.
 
 These are properties of Symbolica's Astro backend that the `wasm` feature
 inherits; nothing here works around them:
@@ -164,9 +208,12 @@ times the generated kernel's 3.0 (computed from these values); with Astro's
 
 Not covered:
 
-- The Python adapter with `wasm` passes `cargo check` on a host and for
-  `wasm32-unknown-emscripten` (against Pyodide 314's cross Python). It is not
-  linked, no wheel is made and nothing of it has run.
+- The Python adapter with `wasm` has run on x86-64 Linux only: the
+  standalone extension and a variant of the development host whose manifest
+  selects `wasm` pass the Python suite (40 tests; 19 skipped standalone,
+  15 with `generated-evaluators`, 6 in the host variant). For
+  `wasm32-unknown-emscripten` it passes `cargo check` against Pyodide 314's
+  cross Python; it is not linked there, and no wheel is made.
 - On wasm32 the tests that start a thread did not run: the target's standard
   library has none (`Os { code: 138, kind: Unsupported }`). That is most of
   the suite, including the master callbacks, inspection and the expression
