@@ -3130,6 +3130,24 @@ mod tests {
         use symbolica::domains::float::{FloatLike, SingleFloat};
         use symbolica::domains::rational::Rational;
 
+        // With MPFR every value is rounded to the bits of its precision and
+        // this is equality. Astro keeps whole words: at 266 bits an input and
+        // the same value out of the evaluator differ beyond the precision.
+        fn same_to_precision(value: &Float, expected: &Float) -> bool {
+            if cfg!(feature = "native") {
+                return value == expected;
+            }
+            let kept = u64::from(value.prec().min(expected.prec()) - 2);
+            let magnitude = if *expected < expected.zero() {
+                -expected.clone()
+            } else {
+                expected.clone()
+            };
+            let bound = magnitude * Float::with_val(expected.prec(), 0.5).pow(kept);
+            let difference = value.clone() - expected;
+            difference <= bound && -difference <= bound
+        }
+
         let x = ["boxc_norm_z", "boxc_norm_w"].map(|name| symbolica::symbol!(name).to_atom());
         // These are the composite distances compared by the contour/root
         // choices. Each is real for arbitrary complex inputs, before any
@@ -3199,9 +3217,16 @@ mod tests {
                 for value in &values[..6] {
                     assert!(value.im.is_zero(), "bits={bits} case={case}: {value:?}");
                 }
-                assert_eq!(values[0].re, inputs[0].re);
-                assert_eq!(values[1].re, inputs[0].im);
-                assert_eq!(values[2].re, inputs[0].norm_squared());
+                for (value, expected) in [
+                    (&values[0].re, inputs[0].re.clone()),
+                    (&values[1].re, inputs[0].im.clone()),
+                    (&values[2].re, inputs[0].norm_squared()),
+                ] {
+                    assert!(
+                        same_to_precision(value, &expected),
+                        "bits={bits} case={case}: {value:?} vs {expected:?}"
+                    );
+                }
                 let forward = if values[5].re < prototype.zero() {
                     -1
                 } else {

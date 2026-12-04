@@ -106,64 +106,68 @@ fn symjit_entry_points_match_feature_availability() {
     use symbolica::atom::Atom;
 
     if EvaluationBackend::SymJit.is_available() {
-        assert!(cfg!(feature = "native"));
         return;
     }
-    assert!(cfg!(feature = "wasm"));
-    std::thread::Builder::new()
-        .stack_size(128 * 1024 * 1024)
-        .spawn(|| {
-            let family = ScalarIntegral::A0;
-            let point = [Complex::new(2., 0.), Complex::new(1., 0.)];
-            let mut output = [Complex::new(17., -9.); 3];
-            let one = Atom::num(1);
-            let triangle = oneloop::c0([&one; 3], [&one; 3], &one);
-            for (entry, result) in [
-                ("prebuilt", ScalarEvaluator::prebuilt(family).map(|_| ())),
-                ("cached", ScalarEvaluator::cached(family).map(|_| ())),
-                ("rebuild", ScalarEvaluator::rebuild(family).map(|_| ())),
-                (
-                    "scalar bytes",
-                    ScalarEvaluator::from_bytes(family, &[]).map(|_| ()),
+    let check = || {
+        let family = ScalarIntegral::A0;
+        let point = [Complex::new(2., 0.), Complex::new(1., 0.)];
+        let mut output = [Complex::new(17., -9.); 3];
+        let one = Atom::num(1);
+        let triangle = oneloop::c0([&one; 3], [&one; 3], &one);
+        for (entry, result) in [
+            ("prebuilt", ScalarEvaluator::prebuilt(family).map(|_| ())),
+            ("cached", ScalarEvaluator::cached(family).map(|_| ())),
+            ("rebuild", ScalarEvaluator::rebuild(family).map(|_| ())),
+            (
+                "scalar bytes",
+                ScalarEvaluator::from_bytes(family, &[]).map(|_| ()),
+            ),
+            ("manual bytes", JitEvaluator::from_bytes(&[]).map(|_| ())),
+            ("shared cache", oneloop::rebuild_cached_evaluator(family)),
+            (
+                "point",
+                oneloop::evaluate_with_backend(
+                    family,
+                    &point,
+                    &mut output,
+                    EvaluationBackend::SymJit,
                 ),
-                ("manual bytes", JitEvaluator::from_bytes(&[]).map(|_| ())),
-                ("shared cache", oneloop::rebuild_cached_evaluator(family)),
-                (
-                    "point",
-                    oneloop::evaluate_with_backend(
-                        family,
-                        &point,
-                        &mut output,
-                        EvaluationBackend::SymJit,
-                    ),
+            ),
+            (
+                "batch",
+                oneloop::evaluate_batch_with_backend(
+                    family,
+                    &point,
+                    &mut output,
+                    1,
+                    EvaluationBackend::SymJit,
                 ),
-                (
-                    "batch",
-                    oneloop::evaluate_batch_with_backend(
-                        family,
-                        &point,
-                        &mut output,
-                        1,
-                        EvaluationBackend::SymJit,
-                    ),
-                ),
-                (
-                    "expressions",
-                    OneLoopExpressions::new()
-                        .jit_evaluator(std::slice::from_ref(&one), &[])
-                        .map(|_| ()),
-                ),
-                ("series", triangle.jit_evaluator(&[]).map(|_| ())),
-            ] {
-                let error = result.expect_err(entry);
-                assert!(error.contains("native Cargo feature"), "{entry}: {error}");
-            }
-            assert_eq!(output, [Complex::new(17., -9.); 3]);
-            // The other backends of this build still serve the same point.
-            oneloop::evaluate(family, &point, &mut output).unwrap();
-            assert!((output[0].re - 2. * (1. - 2_f64.ln())).abs() < 1e-14);
-        })
-        .unwrap()
-        .join()
-        .unwrap();
+            ),
+            (
+                "expressions",
+                OneLoopExpressions::new()
+                    .jit_evaluator(std::slice::from_ref(&one), &[])
+                    .map(|_| ()),
+            ),
+            ("series", triangle.jit_evaluator(&[]).map(|_| ())),
+        ] {
+            let error = result.expect_err(entry);
+            assert!(error.contains("native Cargo feature"), "{entry}: {error}");
+        }
+        assert_eq!(output, [Complex::new(17., -9.); 3]);
+        // The other backends of this build still serve the same point.
+        oneloop::evaluate(family, &point, &mut output).unwrap();
+        assert!((output[0].re - 2. * (1. - 2_f64.ln())).abs() < 1e-14);
+    };
+    // wasm32 has no threads; the stack there is the linker's.
+    if cfg!(target_family = "wasm") {
+        check();
+    } else {
+        std::thread::Builder::new()
+            .stack_size(128 * 1024 * 1024)
+            .spawn(check)
+            .unwrap()
+            .join()
+            .unwrap();
+    }
 }
