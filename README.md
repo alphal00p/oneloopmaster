@@ -217,8 +217,12 @@ runtime limitations. Historical audits describe the older patched dependency
 and do not establish results for this revision.
 
 All three manifests disable Symbolica's default features and explicitly retain
-`tracing_max_level_info`, `integer-gmp`, `float-mpfr`,
-`native_code_generation`, and `bincode`. This excludes `faster_alloc`, its optional
+`tracing_max_level_info` and `bincode`. The `native` Cargo feature, part of the
+default features, adds `integer-gmp`, `float-mpfr` and
+`native_code_generation`; the `wasm` feature selects Symbolica's pure-Rust
+arithmetic instead and has no SymJIT (see
+[the two configurations](#arithmetic-configurations-native-and-wasm)).
+Either way this excludes `faster_alloc`, its optional
 global mimalloc allocator; the standalone extension uses Rust's system allocator.
 The earlier Python sequential-thread crash was in mimalloc during PyO3 argument
 extraction, before evaluator construction. The unchanged reproducer passes with
@@ -538,7 +542,7 @@ when an expression API requests them. Importing Python does not build formulas,
 load evaluator assets, or compile SymJIT code.
 
 Call `oneloop::initialize()?` explicitly to warm up all definitions and all five
-Native and SymJIT backends. `is_initialized()` reports completion of this optional
+Native and SymJIT backends (SymJIT with the `native` feature). `is_initialized()` reports completion of this optional
 full warmup; it stays false during ordinary lazy use.
 
 Each master call takes a leading Laurent-power tag `0`, `-1` or `-2`, then
@@ -607,7 +611,7 @@ parameters are runtime inputs, including
 | API | Numerical backend | Numeric types |
 | --- | --- | --- |
 | `NativeEvaluator<T>` | Generated, ahead-of-time Rust arithmetic | `f64`, `DoubleFloat`, `Float` |
-| `ScalarEvaluator` | Portable SymJIT O2, with scalar binary64 batches | `f64` |
+| `ScalarEvaluator` | Portable SymJIT O2 (Cargo feature `native`), with scalar binary64 batches | `f64` |
 | `PrecisionEvaluator` | Explicit Native or exact-expression interpreter | `Float` |
 
 `NativeEvaluator` requires `generated-evaluators` and owns reusable constants
@@ -750,7 +754,7 @@ callbacks use the expression interpreter. Arbitrary precision stays arbitrary
 precision, and `DoubleFloat` stays `DoubleFloat`. Explicit `NativeEvaluator`
 construction or `EvaluationBackend::Native` returns a configuration error.
 Rust callers can query `EvaluationBackend::Native.is_available()` first.
-SymJIT remains explicitly selectable. This trades throughput and first-use
+With the `native` feature SymJIT remains explicitly selectable. This trades throughput and first-use
 formula preparation for a smaller library; it does not change the integral API.
 
 The Python adapter and development host also omit generated evaluators by
@@ -763,8 +767,8 @@ maturin build --release --features generated-evaluators
 
 Community hosts must ensure no dependency enables `generated-evaluators` to
 keep the smaller build; Cargo combines features enabled by every caller.
-Enable `community,prebuilt` on the adapter for expression interoperability and
-cached SymJIT support. A host can expose its own opt-in feature forwarding
+Enable `community,native,prebuilt` on the adapter for expression interoperability and
+cached SymJIT support, or `community,wasm` for a browser build without SymJIT. A host can expose its own opt-in feature forwarding
 `oneloop/generated-evaluators` and `oneloop-python/generated-evaluators`.
 Disabling `prebuilt` separately also removes the embedded SymJIT caches, at the
 cost of generating them on first use.
@@ -789,7 +793,7 @@ The `prebuilt` feature is enabled by default and embeds all five evaluators usin
 call `ScalarEvaluator::rebuild` or run:
 
 ```sh
-cargo run --release --no-default-features --example rebuild_evaluators -- assets/evaluators
+cargo run --release --no-default-features --features native --example rebuild_evaluators -- assets/evaluators
 ```
 
 Without `prebuilt`, first use builds the requested SymJIT family from native
@@ -866,6 +870,85 @@ callbacks remain necessary for extreme scales. See the
 [dependency audit](patches/upstream-status-2026-09-21.md) for reproduced remaining
 limitations and the standalone cases.
 
+
+### Arithmetic configurations: `native` and `wasm`
+
+Exactly one of two Cargo features selects Symbolica's arithmetic, as in the
+other HEPKit crates:
+
+| Feature | Symbolica features | SymJIT | Built for |
+| --- | --- | --- | --- |
+| `native` (default) | `integer-gmp`, `float-mpfr`, `native_code_generation` | yes | hosts |
+| `wasm` | `wasm`: Malachite integers, Astro floats | no | `wasm32-unknown-emscripten` (Pyodide); hosts, for tests |
+
+A dependency declared with `default-features = false` names one of them.
+Where a host selects Symbolica's arithmetic itself and names neither, the
+crate stops with a `compile_error!` that says so, rather than building
+without SymJIT unasked. With both, or with no arithmetic selected anywhere,
+Symbolica's numerics stop the build first: its backends are mutually
+exclusive.
+
+```toml
+oneloop = { git = "https://github.com/alphal00p/oneloopmaster", branch = "main", default-features = false, features = ["wasm", "generated-evaluators"] }
+```
+
+The Cargo feature `native` is not the `Native` backend. `NativeEvaluator` and
+`EvaluationBackend::Native` are the ahead-of-time Rust kernels of
+`generated-evaluators`; both configurations have them in `f64`, `DoubleFloat`
+and `Float`, as well as the expression interpreter, the master callbacks,
+inspection and `rust-codegen`.
+
+Without `native` there is no SymJIT, and no interpreter takes its place:
+
+| API | Without `native` |
+| --- | --- |
+| `EvaluationBackend::SymJit.is_available()` | `false` |
+| `evaluate_with_backend`, `evaluate_batch_with_backend` with `SymJit` | configuration error, outputs untouched |
+| `ScalarEvaluator::{prebuilt, cached, rebuild, from_bytes}`, `JitEvaluator::from_bytes` | configuration error |
+| `OneLoopExpressions::jit_evaluator`, `MappedLaurentSeries::jit_evaluator` | configuration error, before the expressions are compiled |
+| `rebuild_cached_evaluator` | configuration error |
+| `jit_settings` | absent: its type is Symbolica's SymJIT configuration |
+| `initialize` | prepares the other backends; there is no SymJIT evaluator to warm |
+| `prebuilt` | embeds nothing |
+
+The error names the feature and the backends that remain
+(`tests/backend_features.rs`). `ScalarEvaluator` and `JitEvaluator` keep their
+names so that code that mentions them compiles in both configurations; query
+`is_available()` before choosing SymJIT.
+
+The only MPFR call of the crate, `NativeFloat::hypot` of `Float` where an
+argument is not finite or both are zero, has a pure-Rust definition with
+`mpfr_hypot`'s results: an infinite argument gives `+inf` also beside a NaN, a
+NaN otherwise gives NaN, two zeros of either sign give `+0`, at the larger of
+the two precisions (`tests/native_primitives.rs`, in both configurations; with
+MPFR also against `mpfr_hypot`).
+
+Binary64 and `DoubleFloat` results do not depend on the configuration: on a
+host the 72 such rows of [`tests/arithmetic_parity.rs`](tests/arithmetic_parity.rs)
+are equal bit for bit, and on wasm32 all but two binary64 D0 rows, which differ
+by one unit in the last place of a real part and in a rounding residue of an
+imaginary part (the kernels call the C library's elementary functions, and the
+targets have different ones). `Float` runs
+on Astro instead of MPFR and is not equal bit for bit: Astro keeps a precision
+in whole words (64 bits on a 64-bit target, 32 on wasm32). The test holds the
+B0, C0 and D0 kernels of `NativeEvaluator` at 128 to 1024 bits to values of the
+`native` configuration, at top-loop points that include thresholds and
+invariants 1e8 apart, to within 16 bits of the tracked precision; run it with
+`-- --nocapture` for the agreement per family and carrier. Elsewhere `Float`
+with Astro can be less accurate or much slower than with MPFR: at a pair
+exactly at its threshold a four-mass box keeps about half its bits (and tracks
+that), the tracked precision is up to 16 bits optimistic, zero sums have other
+signs, and Symbolica's generic `polylog`, which the expression routes call, is
+slow. [STATUS.md](STATUS.md) (2026-12-03) lists the nine tests that fail and
+the three that do not finish with `wasm`, four of the failures being those of
+`native`.
+
+```sh
+# On a host: the test suite of the configuration.
+cargo test --release --no-default-features --features wasm,generated-evaluators -- --test-threads=1
+# For Pyodide (Rust with the wasm32-unknown-emscripten target, and Emscripten):
+cargo build --release --target wasm32-unknown-emscripten --no-default-features --features wasm,generated-evaluators
+```
 
 ### UV and IR pole selection
 

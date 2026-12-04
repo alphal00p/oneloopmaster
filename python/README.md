@@ -119,8 +119,10 @@ share versioned dependencies without Symbolica source overrides.
 The supplied lockfiles record the standalone and shared-host dependency resolutions.
 
 The core and adapter dependencies use `default-features = false` for Symbolica,
-explicitly retaining `tracing_max_level_info`, `integer-gmp`, `float-mpfr`,
-`native_code_generation`, and `bincode`. Symbolica's optional `faster_alloc`
+explicitly retaining `tracing_max_level_info` and `bincode`. The adapter's
+`native` feature (in its default features) forwards `oneloop/native`, which
+adds `integer-gmp`, `float-mpfr` and `native_code_generation`; its `wasm`
+feature forwards `oneloop/wasm` for a build without GMP, MPFR and SymJIT. Symbolica's optional `faster_alloc`
 global mimalloc allocator is excluded; this standalone build uses Rust's system
 allocator. The earlier sequential-thread crash was traced to mimalloc during
 PyO3 constructor-string extraction, before evaluator construction. With this
@@ -428,8 +430,11 @@ anything in an existing community checkout. A compatible host can depend on the
 adapter with:
 
 ```toml
-oneloop-python = { path = "../oneloopmaster/python", default-features = false, features = ["community"] }
+oneloop-python = { path = "../oneloopmaster/python", default-features = false, features = ["community", "native"] }
 ```
+
+Exactly one of `native` and `wasm` is required; a host with both builds
+forwards them from its own features.
 
 The host must resolve a single compatible Symbolica/PyO3 dependency graph and
 select Numerica from the pinned Symbolica revision at its own Cargo build root. Link this Rust library into that host; do not also load a standalone

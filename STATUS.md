@@ -4,6 +4,178 @@ This page preserves the September 8 development snapshot. See the
 [Symbolica main migration report](SYMBOLICA_3_MIGRATION.md) for the current
 dependency setup and validation.
 
+## Builds without GMP, MPFR and SymJIT: the `native` and `wasm` features (2026-12-03)
+
+pp_hj evaluates B0, C0 and D0 through `NativeEvaluator` in `f64`, `DoubleFloat`
+and `Float`, and its Pyodide build (`wasm32-unknown-emscripten`) uses
+Symbolica's `wasm` features, without GMP, MPFR and SymJIT. HEPKit's browser
+build leaves OneLOop out because it required them. The manifest asked Symbolica for `integer-gmp`, `float-mpfr` and
+`native_code_generation` unconditionally and depended on `symjit`;
+`src/evaluators.rs` used the JIT evaluator and `NativeFloat::hypot` of `Float`
+called `mpfr_hypot`.
+
+- The `native` Cargo feature (in the default features) carries those three
+  Symbolica features and `symjit`; the `wasm` feature selects Symbolica's
+  `wasm` set (Malachite, Astro) instead. Exactly one is required. A
+  dependency with `default-features = false` has to name one: where its host
+  selects Symbolica's arithmetic itself and names neither, the crate stops
+  with a `compile_error!`, since a silent choice would have removed SymJIT
+  from a host that expects it. With both, Symbolica's numerics stop the
+  build (their backends are mutually exclusive). Selecting by target
+  (`[target.'cfg(...)'.dependencies]`) would need no such change, but the
+  pure-Rust configuration could not be built or tested on a host, and a host
+  build that selects `symbolica/wasm` through its other dependencies (RustFlow
+  and the FeynKIT crates select it by feature) would not compile.
+- Without `native`, `src/evaluators_disabled.rs` keeps `ScalarEvaluator`,
+  `JitEvaluator` and `rebuild_cached_evaluator` with constructors that return a
+  configuration error, as `native/disabled.rs` does for `NativeEvaluator`
+  without `generated-evaluators`. `EvaluationBackend::SymJit.is_available()`
+  is false, `jit_settings` is absent, `initialize` warms the remaining
+  backends, and `prebuilt` embeds nothing. No interpreter takes SymJIT's
+  place under its name. The README lists the entry points.
+- `NativeFloat::hypot` of `Float` keeps `mpfr_hypot` with `native` and takes
+  `special_hypot` without: an infinite argument gives `+inf` also beside a
+  NaN, a NaN otherwise gives NaN, two zeros of either sign give `+0`, at the
+  larger precision. `tests/native_primitives.rs` holds both to these rules,
+  and so `special_hypot` to the MPFR route where MPFR is built.
+- The Laurent-tag groups of the native and expression backends moved from the
+  SymJIT module to `src/coefficient_groups.rs`, unchanged.
+- Tests that need SymJIT are built with `native` or skip the SymJIT route
+  where `is_available()` is false; with `native` they run as before.
+- `oneloop-python` forwards `native` (default) and `wasm`; the development
+  host selects `native`.
+
+With `native`, release, against cb60f3d: with `generated-evaluators` the 364
+tests of cb60f3d have the same outcomes (352 pass, 4 fail, 8 are ignored) and
+the same failure output, and five are new (355, 4 and 10); with the default
+features 220 pass and 6 are ignored (218 and 6). The four failures are those
+of `main` in this environment (Rust 1.99.1, SymJIT 2.29.4 from a fresh
+lockfile), all in binary64:
+`nearly_coincident_triangle_roots_match_oneloop_on_every_route`,
+`contour_box_with_a_double_real_pole_is_not_silently_wrong`,
+`contour_boxes_with_unresolved_charts_are_not_silently_wrong` and
+`expression_and_symjit_backends_match_oneloop`. The Python suite of
+`python/host` passes (39 tests, 6 skipped).
+
+### What the `wasm` feature computes
+
+`tests/arithmetic_parity.rs` holds B0, C0 and D0 of `NativeEvaluator` to 216
+values of the `native` feature (x86-64 Linux): 36 top-loop points in units of
+the squared top mass, with thresholds, invariants 1e8 apart and the soft
+limit of the two-mass triangle, in binary64, `DoubleFloat` and `Float` at
+128, 256, 512 and 1024 bits. Agreement per coefficient, relative to its
+modulus, release builds:
+
+| build | binary64 | `DoubleFloat` | `Float`, least agreement in bits at 128 / 256 / 512 / 1024 |
+|---|---|---|---|
+| `wasm` feature, x86-64 Linux | 36 of 36 rows equal | 36 of 36 equal | B0 115 / 245 / 500 / 1013; C0 92 / 221 / 477 / 988; D0 107 / 235 / 490 / 1003 |
+| `wasm` feature, `wasm32-unknown-emscripten` under Node 24 | 34 of 36 equal, the other two (D0) to 51 bits | 36 of 36 equal | the same figures |
+
+The least `Float` agreement is at the soft limit `C0(0, b (1 + 2^-30), b)`,
+where the kernels themselves track 97, 225, 481 and 993 bits; over all rows
+the agreement stays within 4 to 13 bits of the tracked precision, and the test
+allows 16. Of the 144 `Float` rows, 112 are the same decimal digits on wasm32
+and on the host with the `wasm` feature. The two binary64 D0 rows differ by a
+rounding residue of the imaginary part below threshold and by one unit in the
+last place; the C library's elementary functions differ between the targets.
+
+Binary64 and `DoubleFloat` do not depend on the arithmetic. `Float` does, and
+outside those points the test suite shows where.
+
+With `--no-default-features --features wasm,generated-evaluators` on x86-64
+Linux, release, the suite has 360 tests; nine of the `native` suite need
+SymJIT or MPFR itself and are not built. 339 pass, 9 are ignored as with
+`native`, 9 fail and 3 do not finish within 40 minutes (a full run before the
+two test changes for Astro, and the four tests they concern rerun after
+them). The 75 targets timed in both configurations take 707 s with `native`
+and 6953 s with `wasm`. Four failures are those of `main` with `native`, with
+the same output. The others:
+
+| test | with Astro |
+|---|---|
+| `four_mass_boxes_are_independent_of_the_labelling_at_128_bits` | row 16, a pair exactly at its threshold: in native `Float` at 128 bits 22 of the 24 labellings differ from the first by up to 9.8e-21, where 2e-30 is required; the values print 19 to 21 digits |
+| `interpreted_float_agrees_in_every_labelling` of `tests/d0_pseudo_thresholds.rs` | `four-masses-leg-and-channel`: interpreted `Float` at 128 bits is 3e-19 off in all eight labellings |
+| `float_routes_match_the_references_at_every_precision` | row 0 at 128 and 192 bits, native and interpreted: errors up to 9.7e-22 and 2.3e-31 with 82 to 86 and 114 to 117 tracked bits, 12 to 16 bits beyond the tracked precision, where the test allows 8 |
+| `double_double_d0_thresholds` (unit test) | one of its 600 boxes has no resolved `Float` reference in either arithmetic (below); against Astro's the comparison fails |
+| `signed_zero_and_nonfinite_addition_keep_numerical_behavior` | `(+0) - (+0)` is `-0` |
+| `tests/native_dilog.rs` (two tests) | not finished in 40 minutes; 1.8 s with `native` |
+| `complex_one_mass_triangle_matches_original_mapped_continuation` | not finished in 40 minutes, after `complete_complex_triangle_preserves_a_thousand_digits` passed; 15 s for both with `native` |
+
+On wasm32 under Node, the 25 test files that start no thread there ran
+(among them `branch_limits`, `c0_derivatives`, `native_handwritten`, the
+tensor and small-momentum files and `backend_features`). Of the 111 tests of
+24 files, 107 pass, 3 are ignored and the signed-zero test fails as on the
+host; `tests/native_dilog.rs` was stopped after 23 minutes without a result.
+
+These are properties of Symbolica's Astro backend that the `wasm` feature
+inherits; nothing here works around them:
+
+- Astro keeps a precision in whole words. A value of 266 bits carries 320,
+  an input and the same value out of an evaluator differ in the excess, and
+  equality holds to the precision only
+  (`composite_norms_keep_real_comparisons` and two tests of
+  `tests/precision.rs` compare to the precision with `wasm`).
+- At a pair exactly at its threshold or pseudo-threshold the `Float` kernels
+  can keep about half their bits with Astro, and the tracked precision says
+  so (the 128-bit values print 19 to 21 digits). Inferred, not traced to an
+  operation: a quantity that MPFR's correctly rounded operations leave
+  exactly zero keeps a rounding residue.
+- The tracked precision is more optimistic than with MPFR: up to 13 bits
+  beyond the agreement with `native` on the parity rows and up to 16 beyond
+  the error on row 0 of `tests/data/float_exact_products.txt`. pp_hj distrusts
+  it by 16 bits.
+- `0 ± 0` takes the sign of the right operand: `(+0) - (+0)` and
+  `(+0) + (-0)` are `-0`, where IEEE and MPFR give `+0`. The imaginary part
+  of `(1.5 + 0i) (-2.5 + 0i)`, formed as `primitives::inline_mul` forms it, is
+  then `-0` with Astro and `+0` with MPFR. `primitives::log` and
+  `primitives::sqrt` read that sign on the negative real axis. No kernel
+  test was traced to it.
+- Symbolica's generic `polylog(2, z)` of `Complex<Float>`, behind the
+  registered callback of the expression routes and the reference of
+  `tests/native_dilog.rs`, takes 0.36 s at `z = -3.5` and 106 bits (52 µs
+  with MPFR). The native dilogarithm of the kernels takes 0.16 ms (18 µs).
+- On wasm32, `Float::to_f64` returns a value of at most 32 bits of precision
+  rounded to ten decimal digits, where a 64-bit build returns the stored
+  value: `1/3` at 32 bits gives `3.333333334e-1` on wasm32 and
+  `3.3333333337213844e-1` on x86-64. The kernels call it for magnitudes only
+  (the length of the dilogarithm series, binary exponents and the extra bits
+  of the small-momentum C0, the modulus of nearly equal masses), and no row
+  of the parity test moved beyond the host's figures. A consumer that
+  converts low-precision results inherits it.
+- Astro is slower: the 216 rows of the parity test take 0.4 s with `native`,
+  1.5 s with `wasm` on the host and 2.6 s on wasm32 under Node; the unit tests
+  82 s and 782 s on the host.
+
+One box of the unit test `double_double_d0_thresholds` has no stable `Float`
+value with either arithmetic, `native` included:
+`D0(8, 2.226340533129582, 0, 8; 2.291443548411729, 0; 0.8499530509060239,
+0.8104863808252706, 0.3502538692149197, 0.8104863808252706)` at
+`mu² = 0.4323214719179567`. The generated binary64 and double-double kernels
+and `Float` at 1024 bits give `-1.6133279 - 0.3937379 i`; the hand-written
+binary64 and double-double kernels give `-2.949 + 33.607 i`. `Float` with MPFR
+gives `-2.71 + 76.1 i` at 128 bits (10 bits tracked), `-0.4951 - 0.2622 i` at
+192 (170 tracked), `-2.88 + 71.1 i` at 256 (9), `-4.52 + 93.4 i` at 320 (9) and
+`0.6231 - 0.3937 i` at 512 (491 tracked). With Astro it gives the 1024-bit
+value at 320 bits (299 tracked) and `-0.4951 - 0.2622 i` at 192 and at 512
+(490 tracked). With MPFR the test passes there because the hand-written
+kernel's distance from the 512-bit value, 46 times its modulus, is within 16
+times the generated kernel's 3.0 (computed from these values); with Astro's
+512-bit value the two are 61 and 2.0. This box is open.
+
+Not covered:
+
+- The Python adapter with `wasm` passes `cargo check` on a host and for
+  `wasm32-unknown-emscripten` (against Pyodide 314's cross Python). It is not
+  linked, no wheel is made and nothing of it has run.
+- On wasm32 the tests that start a thread did not run: the target's standard
+  library has none (`Os { code: 138, kind: Unsupported }`). That is most of
+  the suite, including the master callbacks, inspection and the expression
+  routes of the D0 files.
+- The suite with `wasm` and without `generated-evaluators`.
+- A0, dB0 and the tensor kernels have no stored `native` values; they are
+  compared between the arithmetics only through the suite.
+- The causes of the `Float` differences above, beyond what is stated.
+
 ## Binary64 B0, C0 and D0 with a light propagator beside heavy ones (2026-11-30)
 
 The review of TIRust's move to fb2e118 found binary64 boxes with an electron
@@ -2870,7 +3042,9 @@ in [patches/README.md](patches/README.md).
 
 Both manifests now disable Symbolica's default features and explicitly retain
 `tracing_max_level_info`, `integer-gmp`, `float-mpfr`, `native_code_generation`,
-and `bincode`, excluding its optional `faster_alloc` global mimalloc allocator.
+and `bincode`, excluding its optional `faster_alloc` global mimalloc allocator
+(since 2026-12-03 the three backend features belong to the `native` Cargo
+feature; see the top of this page).
 The sequential-thread Python crash was in mimalloc during PyO3 string extraction,
 before cache cloning or evaluator construction. The system-allocator rebuild
 passes the unchanged reproduction and full API suite; no mathematical change or

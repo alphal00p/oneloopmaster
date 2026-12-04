@@ -112,7 +112,7 @@ longer needed. Symbol ordering still controls floating-point operation order.
 Regenerate with:
 
 ```sh
-cargo run --release --no-default-features --example rebuild_evaluators -- assets/evaluators
+cargo run --release --no-default-features --features native --example rebuild_evaluators -- assets/evaluators
 ```
 
 An optional final family name writes only that family. Startup still prepares
