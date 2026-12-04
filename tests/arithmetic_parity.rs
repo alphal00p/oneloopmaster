@@ -14,22 +14,40 @@
 //! invariants up to 1e8 and down to 1e-8 of the mass, next to the soft limit
 //! `x = b` of the two-mass triangle, and a few with unequal masses or in GeV².
 //!
-//! The test evaluates the same rows in the build at hand and requires, per
-//! coefficient and relative to its modulus, agreement to 40 bits in binary64
-//! and 92 bits in `DoubleFloat`. A `Float` coefficient has to agree to the
-//! precision tracked for its larger part, in the reference or in this build,
-//! whichever is lower, less [`TRACKING_SLACK`] bits: two arithmetics cannot
-//! agree beyond what a point's cancellations leave, and next to the soft
-//! limit the kernels keep about 30 bits fewer than they work with. The
-//! differences allowed for are the platform's elementary functions in
-//! binary64 (the kernels call `ln`, `atan2` and others of the C library), and
-//! in `Float` the backend's rounding and the limb count of its mantissas:
-//! Astro rounds a precision up to whole words, of 64 bits on a 64-bit target
-//! and of 32 bits on wasm32.
+//! The test evaluates the same rows in the build at hand. In the build that
+//! wrote the reference ([`REFERENCE_BUILD`]: the `native` feature on x86-64
+//! Linux with glibc) every row has to come out character for character, so
+//! that a change of the native values cannot leave the reference stale.
+//!
+//! Every other build is held to tolerances, per coefficient and relative to
+//! its modulus: 40 bits in binary64 and 92 bits in `DoubleFloat`. A `Float`
+//! coefficient has to agree to the precision tracked for its larger part, in
+//! the reference or in this build, whichever is lower, less
+//! [`TRACKING_SLACK`] bits: two arithmetics cannot agree beyond what a
+//! point's cancellations leave, and next to the soft limit the kernels keep
+//! about 30 bits fewer than they work with. The precision this build tracks
+//! for that part may be at most [`TRACKED_DEFICIT`] bits below the
+//! reference's, so that a build which loses its precision does not lower its
+//! own requirement. The differences allowed for are the platform's
+//! elementary functions in binary64 and `DoubleFloat` (the kernels call `ln`,
+//! `atan2` and others of the C library; another target or C library can
+//! return other last bits with the same Cargo features), and in `Float` the
+//! backend's rounding and the limb count of its mantissas: Astro rounds a
+//! precision up to whole words, of 64 bits on a 64-bit target and of 32 bits
+//! on wasm32.
+//!
+//! The tolerances are those of these 36 points. The agreement of a
+//! coefficient is measured against the precision of its larger part, and the
+//! smaller part can be the less precise one. `2^-40` above the bubble's
+//! threshold both arithmetics track the imaginary part, `2^-20` of the real
+//! one, at 91 of 128 bits; they agree to 128 and to 91 bits in the two
+//! parts, and this measure reads 111, more than 16 below the 128 of the real
+//! part. Such a point would need its parts compared one by one.
 //! `cargo test --test arithmetic_parity -- --nocapture` prints, for every
-//! family and carrier, the number of rows equal to the reference bit for bit,
-//! the least agreement in bits, and for `Float` the least tracked precision
-//! and the largest excess of the tracked precision over the agreement.
+//! family and carrier, the number of rows equal to the reference character
+//! for character, the least agreement in bits, and for `Float` the least
+//! tracked precision, the largest excess of the tracked precision over the
+//! agreement and the largest deficit of this build's tracked precision.
 //!
 //! Regenerate the reference with the `native` feature only:
 //! `ONELOOP_PARITY_REFERENCE=tests/data/arithmetic_parity.txt cargo test --release
@@ -42,6 +60,19 @@ const REFERENCE: &str = include_str!("data/arithmetic_parity.txt");
 const FLOAT_BITS: [u32; 4] = [128, 256, 512, 1024];
 /// Bits by which the precision tracked for a `Float` is distrusted.
 const TRACKING_SLACK: u32 = 16;
+/// Bits by which the precision this build tracks for the larger part of a
+/// `Float` coefficient may fall short of the reference's. Astro is one bit
+/// short at most on these rows.
+const TRACKED_DEFICIT: u32 = 8;
+/// The build that wrote the reference. Binary64 and `DoubleFloat` rows pass
+/// through the C library's elementary functions, so only this target is held
+/// to the stored characters.
+const REFERENCE_BUILD: bool = cfg!(all(
+    feature = "native",
+    target_arch = "x86_64",
+    target_os = "linux",
+    target_env = "gnu"
+));
 
 /// Real arguments in the order of the constructors, `mu²` last.
 fn points() -> Vec<(ScalarIntegral, Vec<f64>)> {
@@ -278,6 +309,8 @@ struct Summary {
     least_tracked: u32,
     /// The most by which that precision exceeds the agreement.
     excess: u32,
+    /// The most by which this build tracks that part below the reference.
+    deficit: u32,
 }
 
 #[test]
@@ -308,7 +341,7 @@ fn kernels_agree_with_the_native_reference() {
             "dd" => 106,
             float => float[1..].parse::<u32>().unwrap(),
         };
-        let (mut least, mut least_tracked, mut excess) = (bits, bits, 0);
+        let (mut least, mut least_tracked, mut excess, mut deficit) = (bits, bits, 0, 0);
         let mut short = false;
         for coefficient in 0..3 {
             let parts = [2 * coefficient, 2 * coefficient + 1];
@@ -325,10 +358,9 @@ fn kernels_agree_with_the_native_reference() {
             }
             // The precision tracked for the larger part, in either build.
             let larger = usize::from(expected_parts[0].0.norm() < expected_parts[1].0.norm());
-            let tracked = expected_parts[larger]
-                .1
-                .min(row.tracked[parts[larger]])
-                .min(bits);
+            let tracked_here = row.tracked[parts[larger]];
+            let tracked = expected_parts[larger].1.min(tracked_here).min(bits);
+            deficit = deficit.max(expected_parts[larger].1.saturating_sub(tracked_here));
             let required = match row.carrier.as_str() {
                 "f64" => 40,
                 "dd" => 92,
@@ -354,7 +386,21 @@ fn kernels_agree_with_the_native_reference() {
                 line(row)
             ));
         }
+        if deficit > TRACKED_DEFICIT {
+            failures.push(format!(
+                "tracks {deficit} bits fewer than the reference:\n  {}\n  {reference}",
+                line(row)
+            ));
+        }
         let identical = row.text == expected[3..];
+        if REFERENCE_BUILD && !identical {
+            failures.push(format!(
+                "this build wrote the reference and no longer reproduces it (if the native \
+                 values or the C library changed, review the difference and regenerate with \
+                 write_reference):\n  {}\n  {reference}",
+                line(row)
+            ));
+        }
         match summaries
             .iter_mut()
             .find(|s| s.family == row.family && s.carrier == row.carrier)
@@ -368,6 +414,7 @@ fn kernels_agree_with_the_native_reference() {
                 }
                 summary.least_tracked = summary.least_tracked.min(least_tracked);
                 summary.excess = summary.excess.max(excess);
+                summary.deficit = summary.deficit.max(deficit);
             }
             None => summaries.push(Summary {
                 family: row.family,
@@ -378,16 +425,17 @@ fn kernels_agree_with_the_native_reference() {
                 least_row: row.arguments.clone(),
                 least_tracked,
                 excess,
+                deficit,
             }),
         }
     }
     println!(
         "family carrier rows identical least-agreement-bits least-tracked-bits \
-         largest-tracked-minus-agreement least-agreement-at"
+         largest-tracked-minus-agreement largest-tracked-deficit least-agreement-at"
     );
     for summary in &summaries {
         println!(
-            "{} {} {} {} {} {} {} {}",
+            "{} {} {} {} {} {} {} {} {}",
             summary.family,
             summary.carrier,
             summary.rows,
@@ -395,6 +443,7 @@ fn kernels_agree_with_the_native_reference() {
             summary.least,
             summary.least_tracked,
             summary.excess,
+            summary.deficit,
             summary.least_row
         );
     }
