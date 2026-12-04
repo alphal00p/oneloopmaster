@@ -250,6 +250,20 @@ fn decimal_float(value: &Bound<'_, PyAny>, bits: u32) -> PyResult<Float> {
     Ok(result)
 }
 
+/// A finite value rounded to `digits` significant decimal digits.
+#[cfg(feature = "native")]
+fn significant_digits(value: &Float, digits: usize) -> String {
+    value.as_raw().to_string_radix(10, Some(digits))
+}
+
+/// Astro's `to_string_radix` prints every digit of the mantissa's whole words,
+/// whatever the count, so the digits beyond the precision would reach Python.
+/// `Float`'s formatter rounds to the count in both arithmetics.
+#[cfg(not(feature = "native"))]
+fn significant_digits(value: &Float, digits: usize) -> String {
+    format!("{value:.digits$e}")
+}
+
 pub(crate) fn decimal_output(
     py: Python<'_>,
     value: &Complex<Float>,
@@ -270,7 +284,7 @@ pub(crate) fn decimal_output(
             }
             .to_owned()
         } else {
-            value.as_raw().to_string_radix(10, Some(digits))
+            significant_digits(value, digits)
         };
         // Decimal(str) is exact and ignores decimal.getcontext().prec.
         Ok(decimal.call1((text,))?.unbind())
