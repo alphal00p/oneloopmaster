@@ -639,6 +639,82 @@ let mut output = [zero; 3];
 evaluator.evaluate(&input, &mut output)?;
 ```
 
+### On-shell tolerance
+
+The expressions decide "on shell" (`p² = m²`) and "light-like" (`p² = 0`) by
+exact zero tests. An invariant computed in binary64 is rarely exactly on
+shell, and one ulp away a point whose exact limit is infrared divergent is the
+off-shell integral: continuous in `δ = p²/m² - 1`, but with its IR poles
+replaced by `log δ` terms. For example, `C0(-1.7601265871301415, 0,
+1.0000000000000002; 1, 0, 0; mu² = 1)` was `(467.80+82.05i, 13.43+1.14i, 0)`
+for `[finite, 1/eps, 1/eps²]`, against `(-0.19981, 0.36784, -0.18115)` at
+`p3² = 1`.
+
+That is the integral at the given input, and this crate's references and
+approach-to-the-limit tests rely on it, so it stays the default. Callers whose
+invariants are computed in floating point from external momenta can set an
+on-shell tolerance instead. Every numerical entry point (`evaluate*` with every
+backend, `NativeEvaluator`, `ScalarEvaluator`, `PrecisionEvaluator`,
+`NativeTensorEvaluator`, the masters' numeric callbacks and the Python
+adapter) then moves an invariant onto an infrared-singular value when it is
+within a relative tolerance of it, before the exact tests run:
+
+- C0 and D0: a massless line with two partner lines whose invariants are on
+  their (real) mass shells, or light-like for a massless partner (soft), and
+  an invariant between two massless lines near zero (collinear). For D0 the
+  partners include the channels: the box is the same in every labelling.
+- dB0: `p²` next to `m²` with the other line massless (its IR pole).
+- B0 and the bubble tensor coefficients: `p²` next to zero with both lines
+  massless (scaleless).
+
+There are two relative tolerances (`oneloop::OnShellTolerance`). A massive
+target uses `|p² - m²| <= on_shell max(|p²|, |m²|)`; the target zero uses
+`|p²| <= light_like S`, with `S` the largest modulus among the point's
+invariants and squared masses (C0, D0) or `mu²` (the two-point functions,
+which have no other scale). Only these singular values are targets: a point
+near any other special value (a normal threshold, a small momentum through
+massive lines, a light-like leg between massive lines, a complex mass) is
+evaluated as given, bit for bit as before, and masses are never moved. Where
+the moved point itself has no finite coefficients (for example a soft box
+whose channel between two massless lines also vanishes), the point is
+evaluated as given instead.
+
+The recommended values (`OnShellTolerance::RECOMMENDED`) are
+`on_shell = 1e-10` and `light_like = 1e-13`. An on-shell invariant computed as
+`E² - |p|²` for a particle of energy `E` is off by about `(E/m)² 1e-16`
+relative, so `1e-10` covers boosts up to `E/m ~ 1000`. A light-like invariant computed the same way
+is off by about `1e-16 E²`, at most about `1e-15 S`: `1e-13` keeps two orders of
+margin and leaves deliberately small invariants (from `5e-12 S` in
+`tests/data`) as given. The tolerances are relative to the invariants, not to
+the working precision. They are process wide, and the default is
+`OnShellTolerance::EXACT` (both zero), the exact classification: for example
+to study the approach to a singular point, or to compare with references
+computed at the exact inputs, as this crate's tests do.
+
+Being relative, the test behaves the same at every scale and in every unit.
+OneLOop's `olo_onshell` threshold (used by Ninja) is absolute (`1e-9` by
+default): a few ulps of rounding exceed it for invariants above about
+`1e6`-`1e7` (`p² ~ 1e7 GeV²` has an ulp of `2e-9`), and it merges distinct
+points when the invariants are small (`p² ~ 1e-8` in the chosen unit).
+`oneloop::snap_onshell` applies the same rule to a point by hand, for callers
+that evaluate the symbolic expressions numerically. See
+[`src/onshell.rs`](src/onshell.rs) and `tests/onshell_tolerance.rs`.
+
+```rust,ignore
+use oneloop::{OnShellTolerance, set_onshell_tolerance};
+set_onshell_tolerance(OnShellTolerance::RECOMMENDED)?; // once, at start-up
+set_onshell_tolerance(OnShellTolerance::EXACT)?;       // the default again
+```
+
+In Python, `oneloop.set_onshell_tolerance(*oneloop.RECOMMENDED_ONSHELL_TOLERANCE)`
+sets it and returns the previous pair, and `oneloop.onshell_tolerance()`
+reads it.
+
+Independently of the tolerance, a C0 value that is not finite on the
+expression backend is evaluated again with the invariants below `2^-30` of the
+scale set to zero, as the native evaluator already does: for example
+`C0(-1.7601265871301415, 2.220446049250313e-16, 1; 1, 0, 0)` was NaN there.
+
 ### Tensor coefficients
 
 `NativeTensorEvaluator<T>` evaluates OneLOop's tensor coefficients together, in

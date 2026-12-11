@@ -661,6 +661,16 @@ impl<T: NativeFloat> NativeTensorEvaluator<T> {
 
     #[inline]
     fn evaluate_row(&mut self, input: &[C<T>], output: &mut [C<T>]) {
+        // A light-like momentum through two massless lines onto zero, as for
+        // B0 (`crate::onshell`).
+        let domain = self.family.scalar_domain();
+        crate::onshell::evaluate_snapped(domain, input, output, |point, values| {
+            self.evaluate_point(point, values)
+        });
+    }
+
+    #[inline]
+    fn evaluate_point(&mut self, input: &[C<T>], output: &mut [C<T>]) {
         if let Some(kernel) = &self.binary64
             && binary64_row(kernel, self.family, input, output)
         {

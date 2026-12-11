@@ -421,6 +421,49 @@ fn is_initialized() -> bool {
     oneloop::is_initialized()
 }
 
+/// Return the relative on-shell tolerances ``(on_shell, light_like)``.
+///
+/// An invariant next to an infrared-singular value is evaluated at that value
+/// exactly: ``p²`` within ``on_shell * max(|p²|, |m²|)`` of a real ``m²``
+/// next to a massless line, or ``p²`` within ``light_like * S`` of zero
+/// between massless lines (``S`` the point's largest invariant or squared
+/// mass, ``mu²`` for ``B0`` and ``dB0``). The default ``(0, 0)`` is the exact
+/// classification; ``RECOMMENDED_ONSHELL_TOLERANCE`` (``(1e-10, 1e-13)``) suits
+/// invariants computed in binary64 from external momenta.
+///
+/// Examples
+/// --------
+/// >>> from symbolica.community.hepkit import oneloop
+/// >>> on_shell, light_like = oneloop.onshell_tolerance()
+#[pyfunction]
+fn onshell_tolerance() -> (f64, f64) {
+    let tolerance = oneloop::onshell_tolerance();
+    (tolerance.on_shell, tolerance.light_like)
+}
+
+/// Set the process-wide relative on-shell tolerances; return the previous ones.
+///
+/// Each must be finite and in ``[0, 1e-3]``. ``light_like`` defaults to the
+/// current value. ``set_onshell_tolerance(0, 0)`` restores the exact
+/// classification (every input evaluated as given).
+///
+/// Examples
+/// --------
+/// >>> from symbolica.community.hepkit import oneloop
+/// >>> previous = oneloop.set_onshell_tolerance(*oneloop.RECOMMENDED_ONSHELL_TOLERANCE)
+/// >>> _ = oneloop.set_onshell_tolerance(*previous)
+#[pyfunction]
+#[pyo3(signature = (on_shell, light_like=None))]
+fn set_onshell_tolerance(on_shell: f64, light_like: Option<f64>) -> PyResult<(f64, f64)> {
+    let light_like = light_like.unwrap_or_else(|| oneloop::onshell_tolerance().light_like);
+    let previous = oneloop::set_onshell_tolerance(oneloop::OnShellTolerance {
+        on_shell,
+        light_like,
+    })
+    .map_err(PyValueError::new_err)?;
+    Ok((previous.on_shell, previous.light_like))
+}
+
 /// Reuse a numerical evaluator for one scalar one-loop master family.
 ///
 /// Pass a bare primitive symbol: ``oneloop.A0``, ``B0``, ``dB0``, ``C0`` or
@@ -1058,6 +1101,15 @@ fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(c0, module)?)?;
     module.add_function(wrap_pyfunction!(d0, module)?)?;
     module.add_function(wrap_pyfunction!(is_initialized, module)?)?;
+    module.add_function(wrap_pyfunction!(onshell_tolerance, module)?)?;
+    module.add_function(wrap_pyfunction!(set_onshell_tolerance, module)?)?;
+    module.add(
+        "RECOMMENDED_ONSHELL_TOLERANCE",
+        (
+            oneloop::OnShellTolerance::RECOMMENDED.on_shell,
+            oneloop::OnShellTolerance::RECOMMENDED.light_like,
+        ),
+    )?;
     for (lower, upper) in [
         ("a0", "A0"),
         ("b0", "B0"),

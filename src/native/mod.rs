@@ -287,6 +287,15 @@ impl<T: NativeFloat> NativeEvaluator<T> {
     }
 
     fn evaluate_row(&mut self, input: &[C<T>], output: &mut [C<T>]) {
+        // Near-singular invariants onto their infrared-singular values
+        // (`crate::onshell`); no copy for almost every point.
+        let family = self.family;
+        crate::onshell::evaluate_snapped(family, input, output, |point, values| {
+            self.evaluate_point(point, values)
+        });
+    }
+
+    fn evaluate_point(&mut self, input: &[C<T>], output: &mut [C<T>]) {
         let threshold = self
             .threshold_values(input)
             .or_else(|| self.wide_c0_values(input));

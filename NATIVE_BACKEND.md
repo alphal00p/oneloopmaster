@@ -28,7 +28,11 @@ box. They retain separate continued logarithms. For example, with
 `L_s = log((-s-i0)/mu_squared)`, the normalized one-scale massless triangle is
 `[L_s²/(2s), -L_s/s, 1/s]`; the massless on-shell box is
 `[(2 L_s L_t - pi²)/(s t), -2(L_s+L_t)/(s t), 4/(s t)]`.
-Exact zero dispatch is used, not a small-parameter cutoff.
+Exact zero dispatch is used, not a small-parameter cutoff. With an on-shell
+tolerance set ([off by default](README.md#on-shell-tolerance)), the entry
+points first move invariants within a relative tolerance of an infrared-
+singular value onto it, and evaluate the point as given if the moved point
+has no finite value.
 
 ## Hand-written binary64 sector kernels
 

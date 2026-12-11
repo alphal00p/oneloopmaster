@@ -73,9 +73,93 @@ pub(crate) fn expression_coefficient(family: ScalarIntegral, tag: usize, input: 
         .expect("expression evaluator cache poisoned");
     let ExpressionBackend { evaluator, group } = &mut *value;
     group.evaluate(input, tag, |output| {
+        // Near-singular invariants onto their infrared-singular values
+        // (`crate::onshell`), as on the other routes.
         let mut relabelled = Vec::new();
-        evaluator.evaluate(crate::labelling::regular_point(input, &mut relabelled), output);
+        crate::onshell::evaluate_snapped(family, input, output, |point, values| {
+            evaluator.evaluate(
+                crate::labelling::regular_point(point, &mut relabelled),
+                values,
+            );
+            retry_nonfinite(family, point, values, |zeroed, retry| {
+                evaluator.evaluate(
+                    crate::labelling::regular_point(zeroed, &mut relabelled),
+                    retry,
+                )
+            });
+        });
     })
+}
+
+/// A finite C0 point whose expression value is NaN or infinite, as in the
+/// native evaluator (`NativeEvaluator::evaluate_row`): the invariants within
+/// `2^-30` of the largest argument modulus are taken as exactly zero and the
+/// point is evaluated again; the retry is kept if it is finite. For example
+/// `C0(-1.7601265871301415, 2.220446049250313e-16, 1; 1, 0, 0)`, a massless
+/// leg one ulp above zero, was NaN on this route only. D0 is left as it is:
+/// there a NaN also marks a contour chart that is not resolved
+/// (`tests/d0_contour_regressions.rs`), which a retry would hide.
+fn retry_nonfinite(
+    family: ScalarIntegral,
+    point: &[C],
+    values: &mut [C],
+    mut evaluate: impl FnMut(&[C], &mut [C]),
+) {
+    if family != ScalarIntegral::C0 || values.iter().all(|z| z.re.is_finite() && z.im.is_finite()) {
+        return;
+    }
+    let invariants = 3;
+    let size = |z: &C| z.re * z.re + z.im * z.im;
+    let scale = point.iter().map(size).fold(0., f64::max);
+    let limit = scale * (1. / (1u64 << 60) as f64);
+    let mut zeroed = point.to_vec();
+    let mut changed = false;
+    for z in zeroed.iter_mut().take(invariants) {
+        if size(z) != 0. && size(z) <= limit {
+            *z = C::new(0., 0.);
+            changed = true;
+        }
+    }
+    if changed {
+        let mut retry = [C::new(f64::NAN, f64::NAN); 3];
+        evaluate(&zeroed, &mut retry);
+        if retry.iter().all(|z| z.re.is_finite() && z.im.is_finite()) {
+            values.copy_from_slice(&retry);
+        }
+    }
+}
+
+/// One point on the expression route of [`evaluate_batch_with_backend`].
+fn expression_row(
+    evaluator: &mut ExpressionEvaluator<C>,
+    family: ScalarIntegral,
+    point: &[C],
+    values: &mut [C],
+    relabelled: &mut Vec<C>,
+) {
+    #[cfg(feature = "generated-evaluators")]
+    if family == ScalarIntegral::D0
+        && let Some(repaired) = crate::native::pseudo_triangle_d0(point)
+            .or_else(|| crate::native::threshold_rounded(family, point))
+    {
+        // A pseudo-threshold triangle, or next to a two-particle threshold or
+        // at a singularity that a light mass regulates, as on the other routes.
+        values.clone_from_slice(&repaired);
+        return;
+    }
+    #[cfg(feature = "generated-evaluators")]
+    if matches!(family, ScalarIntegral::B0 | ScalarIntegral::C0)
+        && let Some(repaired) = crate::native::threshold_rounded(family, point)
+    {
+        // Next to a two-particle threshold or at a singularity that a light
+        // mass regulates, as on the other routes.
+        values.clone_from_slice(&repaired);
+        return;
+    }
+    evaluator.evaluate(crate::labelling::regular_point(point, relabelled), values);
+    retry_nonfinite(family, point, values, |zeroed, retry| {
+        evaluator.evaluate(crate::labelling::regular_point(zeroed, relabelled), retry)
+    });
 }
 
 fn native(family: ScalarIntegral) -> Result<&'static Mutex<NativeBackend>, String> {
@@ -174,28 +258,12 @@ pub fn evaluate_batch_with_backend(
                 .chunks_exact(family.arity())
                 .zip(output.chunks_exact_mut(3))
             {
-                #[cfg(feature = "generated-evaluators")]
-                if family == ScalarIntegral::D0
-                    && let Some(repaired) = crate::native::pseudo_triangle_d0(point)
-                        .or_else(|| crate::native::threshold_rounded(family, point))
-                {
-                    // A pseudo-threshold triangle, or next to a two-particle
-                    // threshold or at a singularity that a light mass
-                    // regulates, as on the other routes.
-                    values.clone_from_slice(&repaired);
-                    continue;
-                }
-                #[cfg(feature = "generated-evaluators")]
-                if matches!(family, ScalarIntegral::B0 | ScalarIntegral::C0)
-                    && let Some(repaired) = crate::native::threshold_rounded(family, point)
-                {
-                    // Next to a two-particle threshold or at a singularity that a
-                    // light mass regulates, as on the other routes.
-                    values.clone_from_slice(&repaired);
-                    continue;
-                }
-                let point = crate::labelling::regular_point(point, &mut relabelled);
-                value.evaluator.evaluate(point, values);
+                // Near-singular invariants onto their infrared-singular values
+                // (`crate::onshell`), as on the other routes (the native and
+                // SymJit evaluators apply the same rule themselves).
+                crate::onshell::evaluate_snapped(family, point, values, |point, values| {
+                    expression_row(&mut value.evaluator, family, point, values, &mut relabelled)
+                });
             }
             Ok(())
         }

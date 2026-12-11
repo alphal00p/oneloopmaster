@@ -312,6 +312,19 @@ impl ScalarEvaluator {
     /// Evaluate a single point into `[finite, simple pole, double pole]`.
     pub fn evaluate(&mut self, args: &[C], output: &mut [C]) -> Result<(), String> {
         crate::record_usage();
+        // Near-singular invariants onto their infrared-singular values
+        // (`crate::onshell`), as on the other routes; a non-finite value
+        // there falls back to the point as given.
+        if let Some(snapped) = crate::onshell::snapped(self.family, args) {
+            self.evaluate_given(&snapped, output)?;
+            if crate::onshell::finite(output) {
+                return Ok(());
+            }
+        }
+        self.evaluate_given(args, output)
+    }
+
+    fn evaluate_given(&mut self, args: &[C], output: &mut [C]) -> Result<(), String> {
         let input = args;
         let mut relabelled = Vec::new();
         let args = if self.family == ScalarIntegral::D0 {
@@ -337,6 +350,29 @@ impl ScalarEvaluator {
         rows: usize,
     ) -> Result<(), String> {
         crate::record_usage();
+        // Rows next to an infrared-singular point are moved onto it
+        // (`crate::onshell`); a moved row whose value is not finite is
+        // evaluated again as given.
+        let Some((snapped, moved)) = crate::onshell::snapped_rows(self.family, args) else {
+            return self.evaluate_given_rows(args, output, rows);
+        };
+        self.evaluate_given_rows(&snapped, output, rows)?;
+        let arity = self.family.arity();
+        for row in moved {
+            let values = &mut output[3 * row..3 * row + 3];
+            if !crate::onshell::finite(values) {
+                self.evaluate_given(&args[arity * row..arity * (row + 1)], values)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn evaluate_given_rows(
+        &mut self,
+        args: &[C],
+        output: &mut [C],
+        rows: usize,
+    ) -> Result<(), String> {
         let input = args;
         let mut relabelled = Vec::new();
         let args = if self.family == ScalarIntegral::D0 {

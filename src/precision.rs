@@ -207,6 +207,21 @@ impl PrecisionEvaluator {
     }
 
     fn evaluate_row(&mut self, arguments: &[C], output: &mut [C]) {
+        match self.evaluator {
+            // Near-singular invariants onto their infrared-singular values
+            // (`crate::onshell`), as on the other routes.
+            PreparedPrecision::Expression(_) => {
+                let family = self.family;
+                crate::onshell::evaluate_snapped(family, arguments, output, |point, values| {
+                    self.evaluate_given(point, values)
+                })
+            }
+            // The native evaluator applies the same rule itself.
+            PreparedPrecision::Native(_) => self.evaluate_given(arguments, output),
+        }
+    }
+
+    fn evaluate_given(&mut self, arguments: &[C], output: &mut [C]) {
         match &mut self.evaluator {
             PreparedPrecision::Expression(evaluator) => {
                 for (working, supplied) in self.arguments.iter_mut().zip(arguments) {

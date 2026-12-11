@@ -34,6 +34,11 @@ mod labelling;
 pub use labelling::regular_d0_labelling;
 pub use native::double_double;
 mod native;
+mod onshell;
+pub use onshell::{
+    OnShellTolerance, onshell_tolerance, set_onshell_tolerance, snap_onshell,
+    snap_onshell_with_tolerance,
+};
 mod precision;
 mod poles;
 #[cfg(feature = "rust-codegen")]
