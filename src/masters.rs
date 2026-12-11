@@ -248,7 +248,9 @@ fn scalar_f64(family: Family, tag: usize, args: &[Complex<f64>]) -> Complex<f64>
             .lock()
             .unwrap();
         let mut output = [Complex::new(0., 0.)];
-        evaluator.evaluate(args, &mut output);
+        crate::onshell::evaluate_snapped(family, args, &mut output, |point, value| {
+            evaluator.evaluate(point, value)
+        });
         return output[0];
     }
     if tag == EPSILON_INDEX {
@@ -274,7 +276,9 @@ fn scalar_double_float(
             )
         });
         let mut output = [Complex::new(prototype.clone(), prototype)];
-        evaluator.evaluate(args, &mut output);
+        crate::onshell::evaluate_snapped(family, args, &mut output, |point, value| {
+            evaluator.evaluate(point, value)
+        });
         return output[0];
     }
     // Validate before taking the lock: rejected input must not poison the cache.
@@ -309,13 +313,17 @@ fn scalar_double_float(
     let result = evaluator.evaluate(args, &mut output);
     #[cfg(not(feature = "generated-evaluators"))]
     let result: Result<(), String> = {
+        // Near-singular invariants onto their infrared-singular values
+        // (`crate::onshell`), as on the other routes.
         let mut relabelled = Vec::new();
-        let args = if family == Family::D0 {
-            crate::labelling::regular_point(args, &mut relabelled)
-        } else {
-            args
-        };
-        evaluator.evaluate(args, &mut output);
+        crate::onshell::evaluate_snapped(family, args, &mut output, |point, values| {
+            let point = if family == Family::D0 {
+                crate::labelling::regular_point(point, &mut relabelled)
+            } else {
+                point
+            };
+            evaluator.evaluate(point, values)
+        });
         Ok(())
     };
     drop(evaluator);
@@ -348,7 +356,9 @@ fn scalar_float(family: Family, tag: usize, args: &[Complex<Float>]) -> Complex<
             precision,
         );
         let mut output = [Complex::new(prototype.clone(), prototype)];
-        evaluator.evaluate(args, &mut output);
+        crate::onshell::evaluate_snapped(family, args, &mut output, |point, value| {
+            evaluator.evaluate(point, value)
+        });
         return output[0].clone();
     }
     static CACHE: [OnceLock<Mutex<BTreeMap<u32, PrecisionEvaluator>>>; 5] =

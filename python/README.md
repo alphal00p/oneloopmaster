@@ -188,6 +188,14 @@ values = evaluator.evaluate_batch([
 ])
 ```
 
+Inputs are evaluated as given by default. For invariants computed in binary64
+from external momenta, `set_onshell_tolerance(*RECOMMENDED_ONSHELL_TOLERANCE)`
+(`(1e-10, 1e-13)`) evaluates an invariant within that relative tolerance of an
+infrared-singular value (`p² = m²` next to a massless line, `p² = 0` between
+massless lines) at that value exactly, as in the Rust crate (see its README,
+"On-shell tolerance"). It returns the previous pair; `onshell_tolerance()`
+reads it, and `set_onshell_tolerance(0, 0)` restores the default.
+
 Every call returns three coefficients ordered as
 `(finite, simple_pole, double_pole)`, corresponding to Laurent tags `(0, -1, -2)`.
 Ordinary numeric inputs with the default `prec=16` use binary64 components and
