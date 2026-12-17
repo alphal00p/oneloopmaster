@@ -13,12 +13,13 @@ In Rust:
 
 ```rust
 use oneloop::{get_expression, A0};
-use symbolica::{atom::AtomCore, printer::PrintOptions};
+use symbolica::printer::{RenderExt, RenderOptions};
 
 let m = symbolica::symbol!("m_squared"; Positive).to_atom();
 let mu = symbolica::symbol!("mu_squared"; Positive).to_atom();
 let coefficients = get_expression(A0().call((&m, &mu)))?;
-println!("{}", coefficients.coefficients()[0].printer(PrintOptions::full()));
+let options = RenderOptions::file().include_attributes(true);
+println!("{}", coefficients.coefficients()[0].render().with(&options));
 ```
 
 `ScalarIntegral::get_expression` and `get_expression_for_family` are equivalent

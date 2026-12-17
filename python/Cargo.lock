@@ -348,7 +348,7 @@ dependencies = [
 [[package]]
 name = "graphica"
 version = "3.0.1"
-source = "git+https://github.com/symbolica-dev/symbolica.git?rev=d0424f9e414d3007889f8a98b404a1b1a91b37a7#d0424f9e414d3007889f8a98b404a1b1a91b37a7"
+source = "git+https://github.com/symbolica-dev/symbolica?rev=ea07d9ab5335af9112e8a4662b9f71554f051baa#ea07d9ab5335af9112e8a4662b9f71554f051baa"
 dependencies = [
  "ahash",
  "dyn-clone",
@@ -644,7 +644,7 @@ dependencies = [
 [[package]]
 name = "numerica"
 version = "3.1.0"
-source = "git+https://github.com/symbolica-dev/symbolica.git?rev=d0424f9e414d3007889f8a98b404a1b1a91b37a7#d0424f9e414d3007889f8a98b404a1b1a91b37a7"
+source = "git+https://github.com/symbolica-dev/symbolica?rev=ea07d9ab5335af9112e8a4662b9f71554f051baa#ea07d9ab5335af9112e8a4662b9f71554f051baa"
 dependencies = [
  "ahash",
  "astro-float",
@@ -1256,7 +1256,7 @@ checksum = "a2eb9349b6444b326872e140eb1cf5e7c522154d69e7a0ffb0fb81c06b37543f"
 [[package]]
 name = "symbolica"
 version = "3.0.2"
-source = "git+https://github.com/symbolica-dev/symbolica.git?rev=d0424f9e414d3007889f8a98b404a1b1a91b37a7#d0424f9e414d3007889f8a98b404a1b1a91b37a7"
+source = "git+https://github.com/symbolica-dev/symbolica?rev=ea07d9ab5335af9112e8a4662b9f71554f051baa#ea07d9ab5335af9112e8a4662b9f71554f051baa"
 dependencies = [
  "ahash",
  "append-only-vec",
@@ -1294,9 +1294,9 @@ dependencies = [
 
 [[package]]
 name = "symjit"
-version = "2.27.3"
+version = "2.30.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9d5297d2ef25e396f984747fd0e480aaabb08e40e424f9cd07811efc6b20c140"
+checksum = "2ad639c28b6b52454df7bc85028197781a29876d68c9fd535ed75de9ba2da056"
 dependencies = [
  "ahash",
  "anyhow",

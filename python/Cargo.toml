@@ -23,11 +23,11 @@ community = ["symbolica/python_export"]
 [dependencies]
 oneloop = { path = "..", default-features = false }
 pyo3 = "0.28"
-symbolica = { version = "3.0.1", default-features = false, features = ["tracing_max_level_info", "bincode"] }
+symbolica = { version = "3.0.2", default-features = false, features = ["tracing_max_level_info", "bincode"] }
 
 [patch.crates-io]
 # Use the current upstream Symbolica community API.
 # Keep all three packages on one source; embedding hosts supply their own patch.
-symbolica = { git = "https://github.com/symbolica-dev/symbolica.git", rev = "d0424f9e414d3007889f8a98b404a1b1a91b37a7" }
-numerica = { git = "https://github.com/symbolica-dev/symbolica.git", rev = "d0424f9e414d3007889f8a98b404a1b1a91b37a7" }
-graphica = { git = "https://github.com/symbolica-dev/symbolica.git", rev = "d0424f9e414d3007889f8a98b404a1b1a91b37a7" }
+symbolica = { git = "https://github.com/symbolica-dev/symbolica", rev = "ea07d9ab5335af9112e8a4662b9f71554f051baa" }
+numerica = { git = "https://github.com/symbolica-dev/symbolica", rev = "ea07d9ab5335af9112e8a4662b9f71554f051baa" }
+graphica = { git = "https://github.com/symbolica-dev/symbolica", rev = "ea07d9ab5335af9112e8a4662b9f71554f051baa" }

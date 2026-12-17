@@ -1355,22 +1355,14 @@ Citation {
         let exact = oneloop::OneLoopExpressions::new()
             .evaluator(&expressions, &parameters)
             .map_err(|e| PyValueError::new_err(e.to_string()))?;
-        Ok(PythonExpressionEvaluator {
-            rational_constants: exact.get_constants().to_vec(),
-            eval_complex: exact.map_coeff(&|v| Complex::new(v.re.to_f64(), v.im.to_f64())),
-            eval_real: None,
-            #[cfg(feature = "native")]
-            jit_real: None,
-            #[cfg(feature = "native")]
-            jit_complex: None,
-            eval_double_float: None,
-            eval_double_float_complex: None,
-            eval_arb_prec: None,
-            eval_arb_prec_complex: None,
-            jit_compile: false,
-            #[cfg(feature = "native")]
-            jit_settings: oneloop::jit_settings(),
-        })
+        // `native` turns on Symbolica's `native_code_generation`, which provides `jit_settings`.
+        #[cfg_attr(not(feature = "native"), allow(unused_mut))]
+        let mut evaluator = PythonExpressionEvaluator::new(exact, false);
+        #[cfg(feature = "native")]
+        {
+            evaluator.jit_settings = oneloop::jit_settings();
+        }
+        Ok(evaluator)
     }
 
     pub(super) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
