@@ -411,9 +411,9 @@ fn series_body(first: &Atom, second: &Atom, degree: u32) -> Atom {
 /// their phase and parity; and their side of the unit circle, unless the
 /// phase is -1, 0 or 1, where the continued `Li2(1-x)` is continuous across it
 /// and the representation inside holds on both sides; and when the first
-/// omitted term, bounded by `8 (max|s|²/39)^12 > 8 (max|s|/(2 pi))^24`, does
-/// not change `1` at the working precision (the expansion through `s^10` is
-/// used when `8 (max|s|²/39)^6` does not). In binary64 that holds for
+/// omitted term, bounded by `8 (105 max|s|²/4096)^12 > 8 (max|s|/(2 pi))^24`,
+/// does not change `1` at the working precision (the expansion through `s^10`
+/// is used when `8 (105 max|s|²/4096)^6` does not). In binary64 that holds for
 /// `|s| < 1.24`, which covers nearly coincident arguments anywhere, but at 256
 /// bits only for `|s| < 3e-3`: higher precisions mostly keep the direct
 /// difference, whose loss stays visible in the tracked precision. Double-double
@@ -465,9 +465,14 @@ fn near_difference(first: &SheetAtom, second: &SheetAtom, direct: Atom) -> Atom 
     let [s1, s2] = [variable(&n1, &c1, first), variable(&n2, &c2, second)];
     let [r1, r2] = [norm(&s1), norm(&s2)];
     let largest = choose(&less(r1.clone(), &r2), r2, r1);
-    // The first omitted terms of the short and long expansions.
+    // The first omitted terms of the short and long expansions. The evaluator
+    // factors out the rational content, `c (1/c + 8 m^power)`, so the constant
+    // term is exactly 1 only when `c` is a power of two: with `1/39` it relied
+    // on `fl(1/39^12) fl(39^12)` rounding to 1. `4096/105 = 39.0095` stays
+    // below `(2 pi)² = 39.478`, so the bound still holds.
     let truncated = |power: i64| {
-        super::grouped(&(&one + Atom::num(8) * (&largest / 39).pow(power))) - &one
+        let scaled = &largest * Atom::num((105, 4096));
+        super::grouped(&(&one + Atom::num(8) * scaled.pow(power))) - &one
     };
     let series = choose(
         &truncated(6),

@@ -69,6 +69,7 @@
 //! third), and double-double points from `ρ ≈ 1e-7`, where it keeps 1.4e-24.
 
 use super::primitives::{C, NativeFloat, add, inverse, log, mul};
+use std::cmp::Ordering;
 
 /// Largest order `n` of the momentum series: binary64 takes it up to
 /// `ρ ≈ 1/24`, double-double up to `ρ ≈ 1/415`. Just beyond, the general
@@ -196,7 +197,7 @@ fn geometric_terms<T: NativeFloat>(r: &T, target: &T, limit: usize) -> Option<us
         return Some(0);
     }
     let one = r.one();
-    if !(r.clone() < one) {
+    if r.partial_cmp(&one) != Some(Ordering::Less) {
         return None;
     }
     let target = target.clone() * (one - r) / r.from_i64(8);
@@ -207,7 +208,7 @@ fn geometric_terms<T: NativeFloat>(r: &T, target: &T, limit: usize) -> Option<us
         if terms > limit {
             return None;
         }
-        bound = bound * r;
+        bound *= r;
     }
     Some(terms)
 }
@@ -220,7 +221,7 @@ fn binomial_terms(r: f64, polynomial: usize, log_target: f64, limit: usize) -> O
     if r == 0.0 {
         return Some(0);
     }
-    if !(r < 1.0) {
+    if r.partial_cmp(&1.0) != Some(Ordering::Less) {
         return None;
     }
     let p = polynomial as f64;
@@ -995,7 +996,7 @@ pub(crate) fn momentum_ratio<T: NativeFloat>(input: &[C<T>]) -> Option<T> {
     for z in masses {
         if is_zero(z) {
             massless += 1;
-        } else if !(z.re > zero_real) {
+        } else if z.re.partial_cmp(&zero_real) != Some(Ordering::Greater) {
             return None;
         }
     }
@@ -1013,7 +1014,7 @@ pub(crate) fn momentum_ratio<T: NativeFloat>(input: &[C<T>]) -> Option<T> {
             } else {
                 s.clone()
             };
-            rho = rho + size / (masses[i].re.clone() + &masses[j].re);
+            rho += size / (masses[i].re.clone() + &masses[j].re);
         }
     }
     Some(rho)
@@ -1032,7 +1033,10 @@ pub(crate) fn series<T: NativeFloat>(
     let zero_real = prototype.zero();
     let is_zero = |z: &C<T>| z.re.is_zero() && z.im.is_zero();
     let masses = [&input[3], &input[4], &input[5]];
-    if !(rho <= constant(prototype, 1, 16)) {
+    if !matches!(
+        rho.partial_cmp(&constant(prototype, 1, 16)),
+        Some(Ordering::Less | Ordering::Equal)
+    ) {
         return None;
     }
     let order = geometric_terms(&rho, tolerance, max_order.min(MAX_ORDER))?;

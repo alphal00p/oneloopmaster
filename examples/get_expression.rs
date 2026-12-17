@@ -1,8 +1,8 @@
 //! Print complete A0 and massless C0 bodies. No numerical evaluator is built here.
 use oneloop::{ScalarIntegral, get_expression};
 use symbolica::{
-    atom::{Atom, AtomCore},
-    printer::PrintOptions,
+    atom::Atom,
+    printer::{RenderExt, RenderOptions},
 };
 
 fn main() {
@@ -28,13 +28,14 @@ fn main() {
                     ],
                 ),
             ] {
+                let options = RenderOptions::file().include_attributes(true);
                 let series = get_expression(master.call(&arguments))
                     .expect("complete expression within budget");
                 for (tag, body) in [0, -1, -2].into_iter().zip(series.coefficients()) {
                     println!(
                         "{}[{tag}] = {}",
                         family.name(),
-                        body.printer(PrintOptions::full())
+                        body.render().with(&options)
                     );
                 }
             }

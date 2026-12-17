@@ -9,8 +9,8 @@ type C = Complex<Float>;
 
 #[derive(Clone)]
 enum PreparedPrecision {
-    Expression(ExpressionEvaluator<C>),
-    Native(NativeEvaluator<Float>),
+    Expression(Box<ExpressionEvaluator<C>>),
+    Native(Box<NativeEvaluator<Float>>),
 }
 
 fn default_backend() -> EvaluationBackend {
@@ -104,9 +104,11 @@ impl PrecisionEvaluator {
         crate::initialization::ensure_symbolica_state();
         let converter = Float::new(bits);
         let evaluator = if backend == EvaluationBackend::Native {
-            PreparedPrecision::Native(NativeEvaluator::with_binary_precision(family, bits)?)
+            PreparedPrecision::Native(Box::new(NativeEvaluator::with_binary_precision(
+                family, bits,
+            )?))
         } else {
-            PreparedPrecision::Expression(
+            PreparedPrecision::Expression(Box::new(
                 masters::exact_evaluator(family)
                     .clone()
                     .map_coeff_with_prec(
@@ -118,7 +120,7 @@ impl PrecisionEvaluator {
                         },
                         bits,
                     ),
-            )
+            ))
         };
         Ok(Self {
             family,
@@ -186,7 +188,7 @@ impl PrecisionEvaluator {
         }
         for (input, output) in arguments
             .chunks_exact(self.family.arity())
-            .zip(output.chunks_exact_mut(3))
+            .zip(output.as_chunks_mut::<3>().0)
         {
             self.evaluate_row(input, output);
         }

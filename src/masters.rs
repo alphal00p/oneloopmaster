@@ -275,7 +275,7 @@ fn scalar_double_float(
                 prototype.from_rational(&z.im),
             )
         });
-        let mut output = [Complex::new(prototype.clone(), prototype)];
+        let mut output = [Complex::new(prototype, prototype)];
         crate::onshell::evaluate_snapped(family, args, &mut output, |point, value| {
             evaluator.evaluate(point, value)
         });

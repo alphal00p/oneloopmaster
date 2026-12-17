@@ -8,7 +8,7 @@ use symbolica::{
     atom::{Atom, AtomCore, AtomView, Symbol},
     domains::float::{Complex, Float, SingleFloat},
     parser::ParseSettings,
-    printer::PrintOptions,
+    printer::{RenderExt, RenderOptions},
 };
 
 fn on_stack(test: impl FnOnce() + Send + 'static) {
@@ -107,7 +107,10 @@ fn native_real_attributes_simplify_but_do_not_discard_zero_branches() {
         assert_eq!(simple.coefficients()[1], positive);
         assert_complete(&simple.coefficients()[0]);
         for expression in simple.coefficients() {
-            let printed = expression.printer(PrintOptions::full()).to_string();
+            let printed = expression
+                .render()
+                .with(&RenderOptions::file().include_attributes(true))
+                .to_string();
             assert_eq!(
                 Atom::parse(printed, "unused", ParseSettings::default()).unwrap(),
                 *expression
@@ -172,7 +175,10 @@ fn one_mass_triangle_accepts_real_expressions_and_prunes_specialized_regions() {
                 true
             });
             assert_complete(expression);
-            let printed = expression.printer(PrintOptions::full()).to_string();
+            let printed = expression
+                .render()
+                .with(&RenderOptions::file().include_attributes(true))
+                .to_string();
             assert_eq!(
                 Atom::parse(printed, "unused", ParseSettings::default()).unwrap(),
                 *expression

@@ -156,7 +156,7 @@ fn check_case(case: &str, failures: &mut Vec<String>) {
             .with_option("use_threads", "false")
             .with_option("fastmath", "false")
             .with_option("fast_complex", "false");
-        let mut compiled = match exact.jit_compile::<Complex<f64>>(settings) {
+        let compiled = match exact.jit_compile::<Complex<f64>>(settings) {
             Ok(compiled) => compiled,
             Err(error) => {
                 failures.push(format!("{case}/{mode}: compile error: {error}"));

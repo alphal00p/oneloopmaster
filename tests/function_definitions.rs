@@ -172,7 +172,7 @@ fn explicit_constants_preserve_nested_tagged_calls_and_inspection() {
     assert_eq!(restored.get_input_len(), 1);
     assert_eq!(restored.get_output_len(), 1);
     #[cfg(feature = "native")]
-    let mut compiled = restored
+    let compiled = restored
         .jit_compile(
             symbolica::evaluate::JITCompilationSettings::new()
                 .optimization_level(2)
@@ -306,7 +306,7 @@ fn jit_lowering_preserves_complex_branches_in_nested_and_restored_evaluators() {
     ]
     .map(|(re, im)| Complex::new(re, im));
     for source in [source, restored] {
-        let mut compiled = source
+        let compiled = source
             .jit_compile(
                 symbolica::evaluate::JITCompilationSettings::new()
                     .optimization_level(2)
@@ -385,7 +385,7 @@ fn jit_square_root_callback_preserves_extreme_finite_scales() {
         .function_map(map.as_jit_symbolica().clone())
         .build()
         .unwrap();
-    let mut evaluator = exact
+    let evaluator = exact
         .jit_compile::<Complex<f64>>(
             symbolica::evaluate::JITCompilationSettings::new()
                 .optimization_level(2)

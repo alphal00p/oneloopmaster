@@ -483,8 +483,9 @@ fn near_difference<T: NativeFloat>(
     let [s1, s2] = [variable(&n1, &c1, first), variable(&n2, &c2, second)];
     let [r1, r2] = [norm(&s1), norm(&s2)];
     let largest = if less(r1.clone(), &r2) { r2 } else { r1 };
-    // The first omitted terms of the expansions through s^10 and s^22.
-    let base = largest / &c.from_int(39);
+    // The first omitted terms of the expansions through s^10 and s^22, with
+    // the symbolic form's bound `105/4096 < 1/(2 pi)²`.
+    let base = largest * &c.from_int(105) / &c.from_int(4096);
     let square = base.clone() * &base;
     let sixth = square.clone() * &square * &square;
     let eight = c.from_int(4) * &c.two;

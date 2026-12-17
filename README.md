@@ -188,12 +188,12 @@ of the finite-order evaluators documented below.
 
 The direct Symbolica dependency remains versioned, but the Rust and both Python
 build roots pin Symbolica, Numerica and Graphica to one tested revision through
-`[patch.crates-io]`. The current revision is `f514a7fe` from the upstream
+`[patch.crates-io]`. The current revision is `ea07d9ab` from the upstream
 [`symbolica-dev/symbolica` community branch](https://github.com/symbolica-dev/symbolica/tree/community).
 Cargo fetches this source automatically; no sibling checkout is required for the
 standalone build. This revision includes the shared-function, native emitter,
 dilogarithm and arbitrary-precision arithmetic fixes needed by OneLOop.
-The version string `3.0.1` alone does not identify these unreleased APIs.
+The version string `3.0.2` alone does not identify these unreleased APIs.
 
 Embedding applications can opt into
 `OneLoopExpressions::evaluator_with_stack_reuse` for ordinary expression roots.

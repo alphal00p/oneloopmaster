@@ -256,7 +256,7 @@ pub fn evaluate_batch_with_backend(
             let mut relabelled = Vec::new();
             for (point, values) in input
                 .chunks_exact(family.arity())
-                .zip(output.chunks_exact_mut(3))
+                .zip(output.as_chunks_mut::<3>().0)
             {
                 // Near-singular invariants onto their infrared-singular values
                 // (`crate::onshell`), as on the other routes (the native and

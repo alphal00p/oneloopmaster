@@ -2,14 +2,15 @@ use super::*;
 use symbolica::{
     domains::{float::Complex, rational::Rational},
     parse,
-    printer::{ColorMode, PrintOptions},
+    printer::{ColorMode, RenderExt, RenderOptions},
 };
 
 /// Symbolica's default notation without colour. `to_string` colours its output
 /// where stdout is a terminal (and with `SYMBOLICA_COLOR`), which splits the
 /// text these tests look for; Emscripten's stdout always is one.
 fn plain(atom: &Atom) -> String {
-    atom.printer(PrintOptions::new().color_mode(ColorMode::Never))
+    atom.render()
+        .with(&RenderOptions::new().color_mode(ColorMode::Never))
         .to_string()
 }
 
