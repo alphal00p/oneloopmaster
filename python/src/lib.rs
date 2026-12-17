@@ -106,9 +106,9 @@ fn backend_name(backend: EvaluationBackend) -> &'static str {
 }
 
 enum MachineEvaluator {
-    Native(NativeEvaluator<f64>),
-    SymJit(ScalarEvaluator),
-    Expression(ExpressionEvaluator<Complex<f64>>),
+    Native(Box<NativeEvaluator<f64>>),
+    SymJit(Box<ScalarEvaluator>),
+    Expression(Box<ExpressionEvaluator<Complex<f64>>>),
 }
 
 impl MachineEvaluator {
@@ -116,9 +116,10 @@ impl MachineEvaluator {
         oneloop::record_usage();
         match backend {
             EvaluationBackend::Native => NativeEvaluator::new(family)
+                .map(Box::new)
                 .map(Self::Native)
                 .map_err(PyRuntimeError::new_err),
-            EvaluationBackend::SymJit => build(family, rebuild).map(Self::SymJit),
+            EvaluationBackend::SymJit => build(family, rebuild).map(Box::new).map(Self::SymJit),
             EvaluationBackend::Expression => {
                 let parameters = (0..family.arity())
                     .map(|index| {
@@ -145,9 +146,9 @@ impl MachineEvaluator {
                 let exact = oneloop::OneLoopExpressions::new()
                     .evaluator(&calls, &parameters)
                     .map_err(|error| PyRuntimeError::new_err(error.to_string()))?;
-                Ok(Self::Expression(exact.map_coeff(&|value| {
+                Ok(Self::Expression(Box::new(exact.map_coeff(&|value| {
                     Complex::new(value.re.to_f64(), value.im.to_f64())
-                })))
+                }))))
             }
         }
     }
@@ -182,7 +183,8 @@ impl MachineEvaluator {
                 .evaluate_batch(input, output, rows)
                 .map_err(PyRuntimeError::new_err),
             Self::Expression(evaluator) => {
-                for (point, result) in input.chunks_exact(arity).zip(output.chunks_exact_mut(3)) {
+                let (results, _) = output.as_chunks_mut::<3>();
+                for (point, result) in input.chunks_exact(arity).zip(results) {
                     evaluator.evaluate(point, result);
                 }
                 Ok(())
@@ -782,7 +784,9 @@ impl Evaluator {
                 .evaluate_batch(&input, &mut output, count)
                 .map_err(PyRuntimeError::new_err)?;
             return output
-                .chunks_exact(3)
+                .as_chunks::<3>()
+                .0
+                .iter()
                 .map(|row| arbitrary_coefficients(py, row, digits))
                 .collect();
         }
@@ -799,7 +803,9 @@ impl Evaluator {
         self.machine(backend.resolve(false)?)?
             .evaluate_batch(&input, &mut output, count, arity)?;
         Ok(output
-            .chunks_exact(3)
+            .as_chunks::<3>()
+            .0
+            .iter()
             .map(|row| coefficients(py, row))
             .collect())
     }

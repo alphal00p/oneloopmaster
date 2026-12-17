@@ -1378,9 +1378,10 @@ fn products_kept(x: [&Atom; 16]) -> Atom {
             * if_nonzero(&(&p1 - &p2), Atom::num(1));
         let unscaled = less(&(Atom::num(1u64 << 20) * &hzz * norm(a1)), &(&nearer * scale));
         let fails = &cancels * (1 - if_nonzero(product, Atom::num(1)));
-        chart = chart * (1 - fails);
-        vanishing = vanishing
-            * (1 - &cancels * if_nonzero_else(&nearer, Atom::num(0), Atom::num(1)) * if_nonzero(product, Atom::num(1)));
+        chart *= 1 - fails;
+        vanishing *= 1 - &cancels
+            * if_nonzero_else(&nearer, Atom::num(0), Atom::num(1))
+            * if_nonzero(product, Atom::num(1));
         let end = min(&norm(&pole), &norm(&(&pole - 1)));
         corners.push(&cancels * less(&end, &(Atom::num(64) * nearer)));
         probes.push(cancels * unscaled);

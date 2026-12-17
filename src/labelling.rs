@@ -137,11 +137,12 @@ pub(crate) fn regular_rows<'a, T: NativeFloat>(
     rows: &'a [Complex<T>],
     storage: &'a mut Vec<Complex<T>>,
 ) -> &'a [Complex<T>] {
-    if rows.len() % 11 != 0 || !rows.chunks_exact(11).any(|row| soft_order(row).is_some()) {
+    let (chunks, remainder) = rows.as_chunks::<11>();
+    if !remainder.is_empty() || !chunks.iter().any(|row| soft_order(row).is_some()) {
         return rows;
     }
     storage.clear();
-    for row in rows.chunks_exact(11) {
+    for row in chunks {
         match soft_order(row) {
             Some(order) => storage.extend(order.iter().map(|&k| row[k].clone())),
             None => storage.extend_from_slice(row),

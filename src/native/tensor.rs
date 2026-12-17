@@ -308,8 +308,7 @@ impl<T: NativeFloat> TensorKernel<T> {
             std::array::from_fn(|_| std::array::from_fn(|_| self.complex(self.zero.clone())));
         let mut finite: [C<T>; MAX_BUBBLE_RANK + 1] =
             std::array::from_fn(|_| self.complex(self.zero.clone()));
-        let reconstruct;
-        if momentum.is_fully_zero() {
+        let reconstruct = if momentum.is_fully_zero() {
             let lna = -self.mass_log(m1, mu_squared);
             if m0 == m1 {
                 for (n, value) in finite.iter_mut().enumerate().take(rank + 1) {
@@ -331,7 +330,7 @@ impl<T: NativeFloat> TensorKernel<T> {
                 }
             }
             // The zero-momentum formulas give B(0; m1, m0).
-            reconstruct = !switch;
+            !switch
         } else if is_zero(m0) {
             if m1.im.is_fully_zero() && m1.re == *momentum {
                 // On-shell: ((n+1) lna + 2)/(n+1)^2.
@@ -364,7 +363,7 @@ impl<T: NativeFloat> TensorKernel<T> {
                     *value = Self::scale(&shifted, &self.inverse_squared[n]);
                 }
             }
-            reconstruct = switch;
+            switch
         } else {
             let lna = -self.mass_log(m0, mu_squared);
             // Roots of p² x² + (m1 - m0 - p²) x + m0 = 0 (solabc).
@@ -390,8 +389,8 @@ impl<T: NativeFloat> TensorKernel<T> {
                 let sum = lna.clone() - &roots[0][n] - &roots[1][n];
                 *value = Self::scale(&sum, &self.inverse[n]);
             }
-            reconstruct = switch;
-        }
+            switch
+        };
         // Odd ranks carry the sign (-1)^n.
         for value in finite.iter_mut().skip(1).step_by(2) {
             *value = -value.clone();
@@ -703,14 +702,14 @@ impl<T: NativeFloat> NativeTensorEvaluator<T> {
         {
             return;
         }
-        for (rank, triple) in output.chunks_exact_mut(3).enumerate() {
+        for (rank, triple) in output.as_chunks_mut::<3>().0.iter_mut().enumerate() {
             let coefficient = if self.family == TensorIntegral::An {
                 crate::PoleCoefficient::TadpoleTensor
             } else {
                 crate::PoleCoefficient::BubbleMoment { rank }
             };
             self.poles
-                .apply(coefficient, triple.try_into().expect("Laurent triple"))
+                .apply(coefficient, triple)
                 .expect("native tensor families stop at rank four");
         }
     }
@@ -742,10 +741,12 @@ fn binary64_row<T: NativeFloat>(
     output: &mut [C<T>],
 ) -> bool {
     use std::any::Any;
+    /// A binary64 row: its arguments and its output coefficients.
+    type Row<'a, const N: usize, const M: usize> = (&'a [C<f64>; N], &'a mut [C<f64>; M]);
     fn cast<'a, T: 'static, const N: usize, const M: usize>(
         input: &'a [C<T>],
         output: &'a mut [C<T>],
-    ) -> Option<(&'a [C<f64>; N], &'a mut [C<f64>; M])> {
+    ) -> Option<Row<'a, N, M>> {
         let input: &[C<T>; N] = input.try_into().ok()?;
         let output: &mut [C<T>; M] = output.try_into().ok()?;
         Some((

@@ -524,8 +524,7 @@ impl Binary64 {
         let real_masses = m0.im == 0.0 && m1.im == 0.0;
         let mut roots = [ZERO; W];
         let mut finite = [ZERO; W];
-        let reconstruct;
-        if momentum == 0.0 {
+        let reconstruct = if momentum == 0.0 {
             let lna = neg(mass_log(m1, mu_squared));
             if m0 == m1 {
                 for (n, value) in finite.iter_mut().enumerate().take(RANK + 1) {
@@ -550,7 +549,7 @@ impl Binary64 {
                 }
             }
             // The zero-momentum formulas give B(0; m1, m0).
-            reconstruct = !switch;
+            !switch
         } else if is_zero(m0) {
             if m1.im == 0.0 && m1.re == momentum {
                 // On-shell: ((n+1) lna + 2)/(n+1)^2.
@@ -581,7 +580,7 @@ impl Binary64 {
                     *value = scale(shifted, INVERSE_SQUARED[n]);
                 }
             }
-            reconstruct = switch;
+            switch
         } else {
             let lna = neg(mass_log(m0, mu_squared));
             // Roots of p² x² + (m1 - m0 - p²) x + m0 = 0 (solabc).
@@ -652,8 +651,8 @@ impl Binary64 {
                     *value = scale(sub(sub(lna, roots[n]), second[n]), INVERSE[n]);
                 }
             }
-            reconstruct = switch;
-        }
+            switch
+        };
         // Odd ranks carry the sign (-1)^n.
         for value in finite.iter_mut().skip(1).step_by(2) {
             *value = neg(*value);

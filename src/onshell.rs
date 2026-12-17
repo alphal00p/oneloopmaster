@@ -220,7 +220,7 @@ pub(crate) fn snapped_rows<T: NativeFloat>(
     rows: &[Complex<T>],
 ) -> Option<(Vec<Complex<T>>, Vec<usize>)> {
     let arity = family.arity();
-    if onshell_tolerance().is_exact() || rows.len() % arity != 0 {
+    if onshell_tolerance().is_exact() || !rows.len().is_multiple_of(arity) {
         return None;
     }
     let mut copy: Option<(Vec<Complex<T>>, Vec<usize>)> = None;

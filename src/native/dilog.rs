@@ -61,7 +61,7 @@ pub(crate) fn series_coefficients(count: usize) -> Vec<Rational> {
                 * &(power - Integer::from(1i64))
                 * &Integer::factorial(2 * k as u32 + 1);
             let mut numerator = tangent * &Integer::from(2 * k as i64);
-            if k % 2 == 0 {
+            if k.is_multiple_of(2) {
                 numerator = -numerator;
             }
             Rational::new(numerator, denominator)
