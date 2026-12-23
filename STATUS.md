@@ -36,12 +36,26 @@ points in `Float`.
   or three of them with a width, took a wrong sheet in 3 to 5 % of the
   evaluations, at any precision and any width. One of the invariants is
   now moved off `Re m²` by `2^-8` of the last bit of the result, relative to
-  the width, and the precision raised to resolve it (`resolved_shell`).
+  the width, and the precision raised to resolve it (`resolved_shell`). Partners
+  off their shells by much less than the widths are not covered and can lose
+  most of their bits, which the reported precision shows to within about 9 bits.
+- **Known wrong, not changed:** D0 with one massless line, complex masses and
+  the three massive lines in the region of an anomalous threshold: each pair is
+  below its threshold, but `Σ m_i² x_i² + Σ (m_i² + m_j² - p_ij²) x_i x_j` over
+  the three is negative somewhere at `x_i > 0`. With the invariants
+  `(10.984375, 14.90625, 4, 2.109375, 11.734375, 3.796875)` and the squared
+  masses `(3.109375 - i/16, 3.109375 - i/16, 4.40625, 0)` the box is
+  -2.1632 - 0.9282i and comes out as 2.5777 - 1.3169i in binary64, DoubleFloat
+  and `Float` at every precision, with all bits but at most one reported. It is a wrong branch,
+  not a loss of digits, and needs no shell nearby, so a comparison with a
+  higher precision does not show it. 14 of 79 random boxes of this region were wrong by about
+  twice their value, 12 of them among the 40 with a line on three shells.
 - Random points on a shell with widths of `2^-3` to `2^-360` (1,694 boxes and
   316 triangles) and 963 evaluations of boxes with a line on three shells lose
-  no bit against a higher precision. Random boxes at ordinary distances from a
-  shell can still lose up to 71 bits where an invariant is itself close to zero,
-  and report up to 10 bits too many outside the window, as before.
+  no bit against a higher precision of the same formulas. Random boxes at
+  ordinary distances from a shell can still lose up to 71 bits where an
+  invariant is itself close to zero, and report up to 10 bits too many outside
+  the window, as before.
 - Of the 9,888 reference values of `tests/data` in `Float`, the 9,216 without a
   near-shell pair are bit-identical to the former code.
 - A massless line with three partners exactly on shell and no width at all gives

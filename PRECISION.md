@@ -331,7 +331,8 @@ explicit resource limits; see [expression inspection](README.md#combining-integr
     covers every binary64 width and mass), or down to `2^-(bits + 2)` where
     that is smaller. Beyond the limit the working precision may not keep one
     correct bit, so evaluation returns an error, as for the other invalid
-    arguments, and leaves the output unchanged.
+    arguments, and leaves the output unchanged. This also refuses points with a
+    single line on its shell that the working precision would get right.
   - Where a massless line of a box has all three partners at `p² = Re m²`
     exactly, and at least two of them have a width, quantities whose sign
     selects a sheet of the contour box vanish identically, and rounding decided
@@ -339,9 +340,15 @@ explicit resource limits; see [expression inspection](README.md#combining-integr
     One invariant is moved there by `2^-(log2(1/δ) + bits + 8)` of itself, which
     changes the value by about `2^-8` of its last bit, and the precision is raised to
     resolve that (about `3 bits + 2 log2(1/δ) + 32`).
+  - Where those three partners are off their shells by much less than their
+    widths, but not exactly on them, the precision follows the widths alone. Up
+    to 45 of 113 and 139 of 192 bits were lost there; the reported precision
+    shows it to within about 9 bits.
   - Outside the window (`δ >= 1/16`, or exactly on a shell) the working
     precision is used, and a result may report up to about 10 bits more than
     are correct (`tests/d0_near_shell_float.rs`).
+  - None of this covers a wrong branch of the formulas themselves, see the
+    known wrong boxes with complex masses in STATUS.md.
 - The native C0 depends on the carrier at small external invariants
   (`Σ |s_ij| / (Re m_i² + Re m_j²) ≤ 1/16`, NATIVE_BACKEND.md): binary64 and
   DoubleFloat evaluate a momentum series there, to a few units of their

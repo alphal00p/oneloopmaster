@@ -25,7 +25,8 @@
 //! whose sign selects a sheet of the contour box then vanish identically, the
 //! rounding decides, and a few in a hundred values are wrong, at any precision
 //! and any width. There one of the invariants is moved off `Re m_k²` by far less
-//! than the last bit of the result ([`resolved_shell`]). No other argument is ever changed.
+//! than the last bit of the result ([`resolved_shell`]). No other argument is
+//! ever changed.
 use crate::{NativeFloat, ScalarIntegral};
 use symbolica::domains::float::Complex;
 
@@ -43,9 +44,9 @@ const MARGIN_BITS: u32 = 16;
 /// can hold (`2^-1074`) next to every mass it can hold (below `2^1024`), and
 /// costs at most `2 · 2112 + 16` more bits (about a second for a native box).
 /// Beyond it (and beyond the last bit, where the working precision has more
-/// than 2112) the working precision alone may not keep a single correct bit,
-/// so there is no value to return with a smaller precision either: the point is
-/// refused.
+/// than 2112) the working precision alone may not keep a single correct bit.
+/// It often does where only one line is on its shell, but that is not known
+/// before the evaluation: the point is refused.
 const LARGEST_LOSS: u32 = 2112;
 
 /// `(invariant, line, line)` of the legs, and for D0 the channels.
@@ -172,9 +173,22 @@ pub(crate) fn raised_point<T: NativeFloat>(
 /// A box with a massless line whose three partners all have `p² = Re m²`
 /// exactly, at least two of them with a width (of any size): the first
 /// invariant of a line with a width is moved by `η m²`, `η = 2^-(lost + bits + 8)`
-/// with `lost = log2(1/δ)`. The integral is analytic in it there, on the scale of
-/// the width, so that the value changes by about `2^-(bits + 8)` of itself. The signs that select the sheets are then
-/// those of quantities of order `η`, which `2 log2(1/η)` more bits resolve.
+/// with `lost = log2(1/δ)`. The signs that select the sheets are then those of
+/// quantities of order `η`, which `2 log2(1/η)` more bits resolve (tested, not
+/// proven).
+///
+/// Neither the side nor the choice of the line matters. With the massless line
+/// 0, the Feynman denominator is `x0 L + Q`, `L = Σ x_k (m_k² - p_0k²)`, and `Q`
+/// does not depend on the `p_0k²`. The moved invariant changes only the real
+/// part of the coefficient `-i w_k` of `x_k` in `L`, with `w_k > 0`, so the
+/// imaginary part of the denominator stays negative inside the simplex and no
+/// singularity is crossed. The integral is analytic in that invariant on the
+/// scale of `w_k`: the value changes by about `2^-(bits + 8)` of itself.
+///
+/// A partner that is off its shell by much less than the widths, but not
+/// exactly on it, is not such a box: [`raised_precision`] then follows the
+/// widths alone, and the small offsets can cost most of the bits (tracked in
+/// the result to within about 9 bits).
 fn resolved_shell<T: NativeFloat>(
     family: ScalarIntegral,
     point: &[Complex<T>],
