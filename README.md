@@ -1248,9 +1248,11 @@ Mapping coefficients and supplying values as `Complex<f64>` cannot recover digit
 already rounded out of the input. Increasing precision provides more working
 digits, not a guarantee of that many accurate output digits at every kinematic
 point. Outputs retain Symbolica/Numerica's computed precision; we do not pad lost
-digits back to the requested precision. No custom adaptive precision or
-near-degeneracy gate is implemented here. See [PRECISION.md](PRECISION.md) for
-the precision contract and validation coverage.
+digits back to the requested precision. Precision is not adapted to a requested
+accuracy. Two kinds of `Float` points are evaluated at a higher precision than
+the working one, because the bits they lose are known in advance: C0 at small
+external invariants, and C0 and D0 next to a mass shell. See
+[PRECISION.md](PRECISION.md) for the precision contract and validation coverage.
 
 ## Verification
 

@@ -412,6 +412,7 @@ fn normalized_numeric_call(family: Family, view: AtomView<'_>) -> Option<Complex
     // Construction must remain non-throwing for points outside the numerical
     // contract. Explicit evaluation retains the existing descriptive errors.
     crate::native::validate_point(family, &arguments).ok()?;
+    crate::near_shell::validate(family, &arguments, precision).ok()?;
     let value = scalar_float(family, tag, &arguments);
     (value.re.is_finite() && value.im.is_finite()).then_some(value)
 }

@@ -1,5 +1,5 @@
 //! Reusable native scalar evaluation at a fixed arbitrary working precision.
-use crate::{EvaluationBackend, NativeEvaluator, ScalarIntegral, masters};
+use crate::{EvaluationBackend, NativeEvaluator, ScalarIntegral, masters, near_shell};
 use symbolica::{
     domains::float::{Complex, Float, SingleFloat},
     evaluate::ExpressionEvaluator,
@@ -37,6 +37,9 @@ pub struct PrecisionEvaluator {
     binary_precision: u32,
     evaluator: PreparedPrecision,
     arguments: Vec<C>,
+    /// The expression evaluators at raised precisions (bits) of the C0 and D0
+    /// points next to a mass shell (`crate::near_shell`), built on first use.
+    wide: Vec<(u32, Box<PrecisionEvaluator>)>,
 }
 
 impl PrecisionEvaluator {
@@ -130,6 +133,7 @@ impl PrecisionEvaluator {
             arguments: (0..family.arity())
                 .map(|_| Complex::new(Float::new(bits), Float::new(bits)))
                 .collect(),
+            wide: Vec::new(),
         })
     }
 
@@ -159,7 +163,10 @@ impl PrecisionEvaluator {
     /// Evaluate one point into `[finite, simple pole, double pole]`.
     /// Inputs use the scalar family's usual ordering, with `mu_squared` last.
     /// Inputs must be finite, external squared invariants real, squared masses
-    /// in the closed lower half-plane, and `mu_squared` positive and real.
+    /// in the closed lower half-plane, and `mu_squared` positive and real. For
+    /// C0 and D0 the width of a line that is on shell next to a massless line
+    /// must be zero or above about `2^-2112` of its squared mass (or the last
+    /// bit of the working precision, if that is smaller).
     /// Validation failures leave the caller's output unchanged. Singular
     /// kinematics may still produce nonfinite coefficients.
     pub fn evaluate(&mut self, arguments: &[C], output: &mut [C]) -> Result<(), String> {
@@ -225,7 +232,7 @@ impl PrecisionEvaluator {
 
     fn evaluate_given(&mut self, arguments: &[C], output: &mut [C]) {
         match &mut self.evaluator {
-            PreparedPrecision::Expression(evaluator) => {
+            PreparedPrecision::Expression(_) => {
                 for (working, supplied) in self.arguments.iter_mut().zip(arguments) {
                     working.clone_from(supplied);
                     if working.re.prec() != self.binary_precision {
@@ -235,21 +242,9 @@ impl PrecisionEvaluator {
                         working.im.set_prec(self.binary_precision);
                     }
                 }
-                if self.family == ScalarIntegral::D0 {
-                    // Three massive propagators pairwise at their
-                    // pseudo-thresholds take the native closed form, as on the
-                    // other routes.
-                    #[cfg(feature = "generated-evaluators")]
-                    if let Some(values) = crate::native::pseudo_triangle_d0_float(
-                        &self.arguments,
-                        self.binary_precision,
-                    ) {
-                        output.clone_from_slice(&values);
-                        return;
-                    }
-                    crate::labelling::regular_d0_labelling(&mut self.arguments);
+                if !self.near_shell_values(output) {
+                    self.evaluate_expression(output);
                 }
-                evaluator.evaluate(&self.arguments, output);
             }
             // NativeEvaluator already maintains its own rounded-input workspace.
             // Pass the original values directly instead of cloning them twice.
@@ -259,6 +254,60 @@ impl PrecisionEvaluator {
         }
         // In particular, do not set_prec upward on computed output values:
         // their precision records may reflect cancellation in the expression.
+    }
+
+    /// The expressions at `self.arguments`, already at the working precision.
+    fn evaluate_expression(&mut self, output: &mut [C]) {
+        let PreparedPrecision::Expression(evaluator) = &mut self.evaluator else {
+            unreachable!("only the expression backend calls this")
+        };
+        if self.family == ScalarIntegral::D0 {
+            // Three massive propagators pairwise at their pseudo-thresholds
+            // take the native closed form, as on the other routes.
+            #[cfg(feature = "generated-evaluators")]
+            if let Some(values) =
+                crate::native::pseudo_triangle_d0_float(&self.arguments, self.binary_precision)
+            {
+                output.clone_from_slice(&values);
+                return;
+            }
+            crate::labelling::regular_d0_labelling(&mut self.arguments);
+        }
+        evaluator.evaluate(&self.arguments, output);
+    }
+
+    /// A C0 or D0 point next to a mass shell, as on the native route: the same
+    /// arguments (but for `near_shell::resolved_shell`) at the raised precision
+    /// of `crate::near_shell`, rounded once. `false`, with nothing written, for every other point.
+    fn near_shell_values(&mut self, output: &mut [C]) -> bool {
+        let Some((bits, point)) =
+            near_shell::raised_point(self.family, &self.arguments, self.binary_precision)
+                .expect("the width was validated with the point")
+        else {
+            return false;
+        };
+        let index = match self.wide.iter().position(|(wide, _)| *wide == bits) {
+            Some(index) => index,
+            None => {
+                let Ok(evaluator) = Self::with_binary_precision_and_backend(
+                    self.family,
+                    bits,
+                    EvaluationBackend::Expression,
+                ) else {
+                    return false;
+                };
+                self.wide.push((bits, Box::new(evaluator)));
+                self.wide.len() - 1
+            }
+        };
+        let wide = &mut self.wide[index].1;
+        wide.arguments.clone_from_slice(&point);
+        let mut values = output.to_vec();
+        wide.evaluate_expression(&mut values);
+        for (target, value) in output.iter_mut().zip(&values) {
+            *target = near_shell::rounded(value, self.binary_precision);
+        }
+        true
     }
 
     fn validate_point(&self, arguments: &[C]) -> Result<(), String> {
@@ -287,6 +336,6 @@ impl PrecisionEvaluator {
         if !mu.im.is_zero() || mu.re.is_zero() || mu.re.is_negative() {
             return Err("mu_squared must be positive and real".into());
         }
-        Ok(())
+        near_shell::validate(self.family, arguments, self.binary_precision)
     }
 }

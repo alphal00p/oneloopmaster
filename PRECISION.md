@@ -309,6 +309,39 @@ explicit resource limits; see [expression inspection](README.md#combining-integr
   exact. Coefficients that are invariants (`m2 - m3 - p2` for equal masses, or
   a coefficient sum equal to a tiny invariant) are therefore formed without
   such cancellation in the contour box (`tests/d0_tiny_invariant.rs`).
+- `Float` C0 and D0 next to a mass shell are evaluated at a raised precision
+  (`src/near_shell.rs`, native and interpreted). `m_k² - p_ik²` of a massless
+  line `i` and a massive line `k` keeps one to three bits where `p_ik²` is a
+  last bit off `Re m_k²`, and a small width of a line with `p_ik² = Re m_k²`
+  is lost in sums with terms of ordinary size. The logarithm of the difference
+  cancels between terms that round it differently, and finite boxes came out
+  wrong by up to several times their value. `δ` is the larger of
+  `|Re m_k² - p_ik²|` and `|Im m_k²|`, relative to the larger of the two
+  numbers, and the smallest `δ` of the point counts. Pairs exactly on shell
+  (no offset and no width) are left out: the formulas have exact limits there.
+  For `δ < 1/16` the same arguments are lifted exactly to
+  `bits + 2 log2(1/δ) + 16` bits, rounded up to a multiple of 64, and the
+  value is rounded once to the working precision. No argument moves (that is
+  the opt-in on-shell tolerance), but for one kind of box below, and a result
+  never reports more bits than were computed.
+  - The arguments are rounded to the working precision first. A real offset
+    below the last bit is then exactly on the shell, and one above it has
+    `δ >= 2^-(bits + 1)`, so it takes at most `3 bits + 83` bits.
+  - A width has no such bound. It is supported down to `δ = 2^-2112` (which
+    covers every binary64 width and mass), or down to `2^-(bits + 2)` where
+    that is smaller. Beyond the limit the working precision may not keep one
+    correct bit, so evaluation returns an error, as for the other invalid
+    arguments, and leaves the output unchanged.
+  - Where a massless line of a box has all three partners at `p² = Re m²`
+    exactly, and at least two of them have a width, quantities whose sign
+    selects a sheet of the contour box vanish identically, and rounding decided
+    them: a few in a hundred values were wrong at any precision and any width.
+    One invariant is moved there by `2^-(log2(1/δ) + bits + 8)` of itself, which
+    changes the value by about `2^-8` of its last bit, and the precision is raised to
+    resolve that (about `3 bits + 2 log2(1/δ) + 32`).
+  - Outside the window (`δ >= 1/16`, or exactly on a shell) the working
+    precision is used, and a result may report up to about 10 bits more than
+    are correct (`tests/d0_near_shell_float.rs`).
 - The native C0 depends on the carrier at small external invariants
   (`Σ |s_ij| / (Re m_i² + Re m_j²) ≤ 1/16`, NATIVE_BACKEND.md): binary64 and
   DoubleFloat evaluate a momentum series there, to a few units of their
