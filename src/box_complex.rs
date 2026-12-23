@@ -161,7 +161,7 @@ fn kallen([p, mi, mj]: [&Atom; 3]) -> Atom {
     let plus = grouped(&in_order(&[
         mi.clone(),
         mj.clone(),
-        Atom::num(2) * principal_sqrt(&(mi * mj)),
+        Atom::num(2) * mass_product_sqrt(mi, mj),
     ]));
     let difference = grouped(&(mi - mj));
     // (√mi - √mj)² = (mi - mj)²/(√mi + √mj)², without cancellation.
@@ -409,12 +409,31 @@ fn roots(a: &Atom, b: &Atom, c: &Atom) -> [Atom; 2] {
 }
 
 fn principal_sqrt(value: &Atom) -> Atom {
+    sqrt_with_axis(value, i())
+}
+
+/// `√mi √mj` from the product of two squared masses. For `Re m² >= 0 >= Im m²`
+/// this is the principal root, except that a product exactly on the negative
+/// real axis (two purely imaginary masses) has its root at `-i`. A squared mass
+/// with a negative real part keeps the principal root: real masses of opposite
+/// sign have such a product too, with the root at `+i`.
+fn mass_product_sqrt(mi: &Atom, mj: &Atom) -> Atom {
+    let outside = any_nonzero([mi, mj].map(|m| negative(&re(m))));
+    sqrt_with_axis(&(mi * mj), if_nonzero_else(&outside, i(), -i()))
+}
+
+/// The principal root with exact axes; `negative_axis` is the root of -1.
+fn sqrt_with_axis(value: &Atom, negative_axis: Atom) -> Atom {
     // The generic complex sqrt uses polar trigonometry. On the negative axis
     // that can leave a tiny real part, which changes subsequent contour tests.
     let off_axis = off_real_axis(value);
     let value = grouped(value);
     let absolute = Symbol::ABS.call((&value,));
-    let axis = if_nonzero_else(&(&value - &absolute), i() * (-&value).sqrt(), value.sqrt());
+    let axis = if_nonzero_else(
+        &(&value - &absolute),
+        negative_axis * (-&value).sqrt(),
+        value.sqrt(),
+    );
     // Recover the small rectangular component by the product 2*u*v=Im(z),
     // rather than a cosine near pi/2 or a difference of nearly equal norms.
     let real = re(&value);

@@ -12,7 +12,9 @@ compilation is not a promise of a speedup for every input or batch.
 non-inlined definitions, then emits generic Rust functions under `src/native/`.
 Generated functions use ordinary arithmetic, named locals, function calls and
 lazy Rust `if` blocks. There is no instruction interpreter, expression builder,
-function-map lookup, or JIT compiler in a warmed native scalar evaluation.
+function-map lookup, or JIT compiler in a warmed native scalar evaluation,
+with one exception: some D0 points with
+[two purely imaginary squared masses](#d0-with-two-purely-imaginary-squared-masses-nativeimaginary_massesrs).
 
 The generator tracks branch-local definitions and live outputs explicitly. It
 shares repeated arithmetic and identical lazy conditional results only where
@@ -544,6 +546,45 @@ Not changed:
 `tests/d0_pseudo_thresholds.rs` checks eight four-mass boxes in all 24
 labellings on the binary64 routes, `DoubleFloat` and the interpreted `Float`,
 the two boxes above among them.
+
+## D0 with two purely imaginary squared masses (`native/imaginary_masses.rs`)
+
+The contour box forms `(√mi + √mj)²` of an edge as `mi + mj + 2 √(mi mj)`. For
+two purely imaginary squared masses `mi mj` lies on the negative real axis, and
+`√mi √mj` is its root at `-i`; the principal root at `+i` exchanged the sum of
+the roots with their difference. Equal masses gave `0/0`, close ones lost twice
+the bits of their distance. `box_complex::kallen` and its copy in
+`handwritten/box_contour.rs` now take the root at `-i` there. Off the axis, and
+for a squared mass with a negative real part, they compute what they did: real
+masses of opposite sign have a negative product too, with the root at `+i`
+(`tests/box_limits.rs`). All other places of the crate take the roots of the
+masses one by one, or a root whose sign does not matter (C0).
+
+Not corrected: with a negative real part, however small, the principal root can
+still be the wrong one. Two masses `-1e-20 - i` give NaN on every route, and
+close ones lose bits, as before. Unstable particles have no such part.
+
+`generated_d0.rs` and `assets/evaluators/d0.bin` keep the old root: under the
+current Symbolica pin the generator's output changes nearly every family. Points
+with such a pair of masses therefore take their value elsewhere
+(`has_imaginary_pair`: the product of the pair is within `2^-200` of the
+negative real axis, relatively; the margin covers an underflow in the asset):
+- **Native evaluators**, where the D0 dispatch would enter the generated code
+  (`NativeEvaluator::family_values`): the interpreted expressions, prepared per
+  thread and precision on first use (`expression_d0`). `f64` and `DoubleFloat`
+  need this only for sectors without a hand-written kernel, `Float` for every
+  such point. This first use needs the calling-thread stack of the expression
+  route ([README](README.md#stack-and-precision)).
+- **SymJIT entry points**: the value of the asset is replaced by the native
+  kernels', or by the interpreted expressions' in builds without them, as for
+  the other repairs (`evaluators::soft_boxes`).
+
+Everything that calls D0 passes one of the two. When both files are regenerated
+the switch can go; a unit test then fails to say so.
+`tests/d0_imaginary_masses.rs` checks the ways to call D0 with the generated
+kernels, `tests/box_limits.rs` three boxes also without them. Boxes with two
+massless lines were right before; they pass the switch too and change by
+rounding only.
 
 ## Boxes with a pseudo-threshold triangle (`native/pseudo_triangle.rs`)
 
