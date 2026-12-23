@@ -126,7 +126,9 @@ predates the reduction of a C0 at a vanishing Källén function to bubbles
 (`triangle::with_gram_reduction`): there it differs from the expressions and
 from evaluators built from them at run time (NATIVE_BACKEND.md, C0 at a
 vanishing Källén function). Regenerating it under the current Symbolica pin
-changes every C0 sector.
+changes every C0 sector. `d0.bin` (like `src/native/generated_d0.rs`) takes the
+wrong root for two purely imaginary squared masses; the entry points replace its
+value there (NATIVE_BACKEND.md, D0 with two purely imaginary squared masses).
 
 The previous generation and its dependency patches are documented in the
 [2026-09-08 audit](../../performance/2026-09-08-native/README.md).

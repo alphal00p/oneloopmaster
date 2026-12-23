@@ -189,7 +189,20 @@ fn kallen<T: BoxReal>(p: Z<T>, mi: Z<T>, mj: Z<T>) -> Z<T> {
         };
         return rv((p - plus) * (p - minus));
     }
-    let plus = (mi + mj) + r(2.0) * principal_sqrt(mi * mj);
+    // Two purely imaginary masses: √mi √mj is the root at -i. Real masses of
+    // opposite sign keep the principal root, at +i.
+    let product = mi * mj;
+    let root = principal_sqrt(product);
+    let root = if product.im.is_fully_zero()
+        && negative(product.re)
+        && !negative(mi.re)
+        && !negative(mj.re)
+    {
+        -root
+    } else {
+        root
+    };
+    let plus = (mi + mj) + r(2.0) * root;
     let minus = if !nz(mj) {
         mi
     } else if !nz(mi) {
@@ -1981,6 +1994,91 @@ mod expression_tests {
                 }
             }
             assert!(failures.is_empty(), "{failures:#?}");
+        });
+    }
+
+    /// `kallen` for every pair of squared masses with `Re m² >= 0 >= Im m²`,
+    /// zeros of either sign, equal and nearly equal ones and parts down to the
+    /// smallest binary64 number beside a larger one included, against the separate roots at 2400
+    /// bits: the kernels and the registered expression.
+    #[test]
+    fn kallen_takes_the_product_of_the_roots() {
+        use symbolica::domains::float::{DoubleFloat, Float, Real, SingleFloat};
+        type Wide = Complex<Float>;
+        crate::tests::large_stack(|| {
+            let wide = |z: Z| Wide::new(Float::with_val(2400, z.re), Float::with_val(2400, z.im));
+            // The principal root of a mass, from its modulus.
+            let root = |m: &Wide| {
+                if m.re.is_zero() && m.im.is_zero() {
+                    return m.clone();
+                }
+                let half = Float::with_val(2400, 0.5);
+                let modulus = (m.re.clone() * &m.re + m.im.clone() * &m.im).sqrt();
+                let u = ((modulus + &m.re) * &half).sqrt();
+                Wide::new(u.clone(), m.im.clone() * &half / &u)
+            };
+            let mut expression = evaluator("kallen", 3);
+            let parts = [
+                0.0,
+                5e-324,
+                1e-300,
+                1e-160,
+                1e-20,
+                1e-9,
+                0.5,
+                1.0,
+                1.0 + 2f64.powi(-52),
+                1.0 + 2f64.powi(-20),
+                3.0,
+            ];
+            let mut masses = vec![];
+            for re in parts.into_iter().chain([-0.0]) {
+                for im in parts.into_iter().chain([-0.0]) {
+                    // Masses far below binary64's range overflow in 1/m².
+                    if re + im == 0.0 || re + im > 1e-100 {
+                        masses.push(Z { re, im: -im });
+                    }
+                }
+            }
+            let mut worst = [0.0f64; 3];
+            for &mi in &masses {
+                for &mj in &masses {
+                    for p in [-1.25, 0.0, 2.0] {
+                        let (a, b) = (root(&wide(mi)), root(&wide(mj)));
+                        let square = |z: Wide| z.clone() * &z;
+                        let p2 = wide(r(p));
+                        let exact =
+                            (p2.clone() - &square(a.clone() + &b)) * &(p2 - &square(a - &b));
+                        // The scale of the terms: the factors may cancel.
+                        let size = |z: Z| z.re.hypot(z.im);
+                        let scale = p.abs() + 2.0 * (size(mi) + size(mj));
+                        let error = |z: &Wide| {
+                            let d = z.clone() - &exact;
+                            d.re.to_f64().hypot(d.im.to_f64()) / (scale * scale).max(1e-280)
+                        };
+                        let x = [r(p), mi, mj];
+                        let dd = x.map(|z| {
+                            super::Z::new(DoubleFloat::from(z.re), DoubleFloat::from(z.im))
+                        });
+                        let dd = kallen(dd[0], dd[1], dd[2]);
+                        let part = |x: DoubleFloat| {
+                            let high = x.to_f64();
+                            Float::with_val(2400, high)
+                                + Float::with_val(2400, (x - DoubleFloat::from(high)).to_f64())
+                        };
+                        let errors = [
+                            error(&wide(kallen(x[0], x[1], x[2]))),
+                            error(&wide(expression(&x))),
+                            error(&Wide::new(part(dd.re), part(dd.im))),
+                        ];
+                        for (k, limit) in [1e-15, 1e-15, 1e-30].into_iter().enumerate() {
+                            assert!(errors[k] < limit, "{k}: {x:?}: {errors:?}");
+                            worst[k] = worst[k].max(errors[k]);
+                        }
+                    }
+                }
+            }
+            eprintln!("largest errors {worst:?}");
         });
     }
 

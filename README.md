@@ -1203,6 +1203,9 @@ Raw `NativeEvaluator<T>` uses the calling thread and its owned numeric workspace
 Its first dilogarithm resolves Symbolica's public polylog callback and can trigger
 global initialization. The same calling-thread stack and license requirements
 therefore apply to that first use, as well as Symbol access and Python import.
+They also apply to the first D0 point with two purely imaginary squared masses
+that no hand-written kernel covers (any such point in `Float`): it builds the
+D0 expressions ([NATIVE_BACKEND.md](NATIVE_BACKEND.md)).
 
 `PrecisionEvaluator` evaluates the same formulas at a fixed arbitrary working
 precision, with explicit Native or Expression selection and no additional direct

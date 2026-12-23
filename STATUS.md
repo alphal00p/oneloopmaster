@@ -4,6 +4,27 @@ This page preserves the September 8 development snapshot. See the
 [Symbolica main migration report](SYMBOLICA_3_MIGRATION.md) for the current
 dependency setup and validation.
 
+## Boxes with two purely imaginary squared masses (2026-12-23)
+
+`D0(-1, -2, -3, -1.25, -8, -1.5; -i, 1, -i, 2)` was NaN on every route and at
+every precision; its value is 0.04532705353078 + 0.03827002488875i. With the
+masses `-i` and `-i (1 + 2^-20)` `Float` lost 40 bits. The contour box took the
+principal root of the product of the two masses, which has the wrong sign there.
+- The expressions and the hand-written kernels take the right root. The
+  generated D0 kernel and the SymJIT asset are not regenerated; the points
+  concerned do not take their values (NATIVE_BACKEND.md).
+- 100 random boxes with two to four imaginary masses, equal, close or far apart,
+  and 60 with positive invariants are finite on every route and agree with an
+  integral computed without this crate, within its own accuracy. The 100 lose
+  8 bits in the median and up to 24 where the masses differ by orders of
+  magnitude, the same as with a real part of `1e-40` on the former code.
+- All reference rows and 2,000 random points without two imaginary masses are
+  bit-identical to the former code.
+- C0 is not affected: it takes the roots of the masses one by one. 60 triangles
+  with two or three imaginary masses agree with an independent integral.
+- Real squared masses of opposite sign also have a negative product. They keep
+  the principal root and their values (`tests/box_limits.rs`).
+
 ## `Float` boxes and triangles next to a mass shell (2026-12-23)
 
 `Float` tracks precision, so `m_k² - p_ik²` of a massless line `i` and a

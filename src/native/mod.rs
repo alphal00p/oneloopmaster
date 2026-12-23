@@ -8,8 +8,11 @@ pub mod batch;
 pub mod primitives;
 mod dilog;
 pub mod double_double;
+mod imaginary_masses;
 mod small_momentum;
 mod small_momentum_c0;
+#[cfg(feature = "native")]
+pub(crate) use imaginary_masses::imaginary_mass_d0;
 pub use small_momentum::b0_momentum_shift;
 pub use small_momentum_c0::c0_small_momentum;
 mod tensor;
@@ -92,7 +95,10 @@ impl<T: NativeFloat> Context<T> {
 /// `T` may be `f64`, Symbolica's `DoubleFloat`, or arbitrary-precision `Float`.
 /// Inputs use the usual squared quantities and have `mu_squared` last; outputs
 /// are `[finite, simple pole, double pole]`. This backend uses no runtime
-/// evaluator or JIT. Constants are prepared once at construction.
+/// evaluator or JIT, but for D0 points with two purely imaginary squared masses
+/// that no hand-written kernel covers (all of them in `Float`): those take the
+/// interpreted expressions, built on first use on the calling thread's stack.
+/// Constants are prepared once at construction.
 #[derive(Clone)]
 #[cfg(feature = "generated-evaluators")]
 pub struct NativeEvaluator<T: NativeFloat> {
@@ -589,7 +595,12 @@ impl<T: NativeFloat> NativeEvaluator<T> {
                 let relabelled: Option<[C<T>; 11]> = crate::labelling::soft_order(input)
                     .map(|order| core::array::from_fn(|k| input[order[k]].clone()));
                 let input = relabelled.as_ref().map_or(input, |point| &point[..]);
-                generated_d0::evaluate(input, &self.context)
+                // Two purely imaginary squared masses: the generated code takes
+                // the wrong root of their product (`imaginary_masses`).
+                imaginary_masses::has_imaginary_pair(input)
+                    .then(|| imaginary_masses::expression_d0(input, self.bits))
+                    .flatten()
+                    .unwrap_or_else(|| generated_d0::evaluate(input, &self.context))
             }),
     }
     }

@@ -430,20 +430,27 @@ impl ScalarEvaluator {
 /// at a singularity that a light mass regulates the native double-double
 /// kernels, rounded (`native::threshold_rounded`), and
 /// rows with four real masses and a massive pair at its pseudo-threshold the
-/// native kernels (`native::pseudo_threshold_d0`).
+/// native kernels (`native::pseudo_threshold_d0`). Rows with two purely
+/// imaginary squared masses take the native kernels too, or without them the
+/// interpreted expressions (`native::imaginary_mass_d0`).
 fn soft_boxes(input: &[C], output: &mut [C]) {
     #[cfg(feature = "generated-evaluators")]
     for (point, values) in input.chunks_exact(11).zip(output.chunks_exact_mut(3)) {
         let repaired = crate::native::soft_box_d0(point)
             .or_else(|| crate::native::pseudo_triangle_d0(point))
             .or_else(|| crate::native::threshold_rounded(ScalarIntegral::D0, point))
-            .or_else(|| crate::native::pseudo_threshold_d0(point));
+            .or_else(|| crate::native::pseudo_threshold_d0(point))
+            .or_else(|| crate::native::imaginary_mass_d0(point));
         if let Some(repaired) = repaired {
             values.clone_from_slice(&repaired);
         }
     }
     #[cfg(not(feature = "generated-evaluators"))]
-    let _ = (input, output);
+    for (point, values) in input.chunks(11).zip(output.chunks_mut(3)) {
+        if let Some(repaired) = crate::native::imaginary_mass_d0(point) {
+            values.clone_from_slice(&repaired);
+        }
+    }
 }
 
 /// B0 and C0 rows (`input` row-major, `output` three coefficients per row)
@@ -561,6 +568,39 @@ mod tests {
                 .contains("SymJIT accepts only")
         );
         assert!(checked_argument_slots(35).unwrap() >= 70);
+    }
+
+    /// A box with two purely imaginary squared masses: the stored program is
+    /// still wrong there (NaN), the evaluators around it are not, with or
+    /// without the native kernels.
+    #[cfg(feature = "prebuilt")]
+    #[test]
+    fn stored_d0_does_not_decide_imaginary_masses() {
+        crate::tests::large_stack(|| {
+            let mut point = [-1.0, -2.0, -3.0, -1.25, -8.0, -1.5]
+                .map(|x| C::new(x, 0.))
+                .to_vec();
+            point.extend([
+                C::new(0., -1.),
+                C::new(1., 0.),
+                C::new(0., -1.),
+                C::new(2., 0.),
+            ]);
+            point.push(C::new(1., 0.));
+            let mut stored = ScalarEvaluator::prebuilt(ScalarIntegral::D0).unwrap();
+            let mut output = [C::new(0., 0.); 6];
+            stored.evaluator.evaluate(&point, &mut output[..3]).unwrap();
+            assert!(!output[0].re.is_finite(), "{output:?}");
+            let rows = [point.clone(), point.clone()].concat();
+            stored.evaluate_batch(&rows, &mut output, 2).unwrap();
+            let mut single = [C::new(0., 0.); 3];
+            stored.evaluate(&point, &mut single).unwrap();
+            for value in [output[0], output[3], single[0]] {
+                // The Feynman parameter integral (tests/d0_imaginary_masses.rs).
+                let error = (value.re - 0.0453270535307787).hypot(value.im - 0.0382700248887507);
+                assert!(error < 1e-14, "{value:?}");
+            }
+        });
     }
 
     #[test]
