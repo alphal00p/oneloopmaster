@@ -605,3 +605,60 @@ fn complex_contour_norms_preserve_sheets_in_all_carriers() {
         .join()
         .unwrap();
 }
+
+/// Boxes with two purely imaginary squared masses, also in builds without the
+/// generated kernels, which `tests/d0_imaginary_masses.rs` needs. The values
+/// are those of the Feynman parameter integral there.
+#[test]
+fn boxes_with_two_imaginary_masses_match_the_feynman_integral() {
+    use oneloop::{EvaluationBackend, PrecisionEvaluator, ScalarIntegral, evaluate_with_backend};
+    let check = || {
+        for (masses, expected) in [
+            (
+                [(0., -1.), (1., 0.), (0., -1.), (2., 0.)],
+                [0.0453270535307787, 0.0382700248887507],
+            ),
+            (
+                [(-0., -1.), (0., -1.), (1., 0.), (2., 0.)],
+                [0.0328951382712007, 0.0448596833435491],
+            ),
+            ([(0., -1.); 4], [-0.0329455971876076, 0.0885799920949043]),
+        ] {
+            let mut point: Vec<_> = [-1., -2., -3., -1.25, -8., -1.5]
+                .map(|x| Complex::new(x, 0.))
+                .into();
+            point.extend(masses.map(|(re, im)| Complex::new(re, im)));
+            point.push(Complex::new(1., 0.));
+            let near = |route: &str, value: Complex<f64>| {
+                let error = (value.re - expected[0]).hypot(value.im - expected[1]);
+                assert!(error < 1e-13, "{route}, {masses:?}: {value:?}");
+            };
+            for backend in [EvaluationBackend::Expression, EvaluationBackend::SymJit] {
+                if backend.is_available() {
+                    let mut out = [Complex::new(0., 0.); 3];
+                    evaluate_with_backend(ScalarIntegral::D0, &point, &mut out, backend).unwrap();
+                    near(backend.name(), out[0]);
+                }
+            }
+            let precise: Vec<_> = point
+                .iter()
+                .map(|z| Complex::new(Float::with_val(113, z.re), Float::with_val(113, z.im)))
+                .collect();
+            let mut out = vec![Complex::new(Float::new(113), Float::new(113)); 3];
+            PrecisionEvaluator::with_binary_precision(ScalarIntegral::D0, 113)
+                .unwrap()
+                .evaluate(&precise, &mut out)
+                .unwrap();
+            near(
+                "113 bits",
+                Complex::new(out[0].re.to_f64(), out[0].im.to_f64()),
+            );
+        }
+    };
+    std::thread::Builder::new()
+        .stack_size(128 * 1024 * 1024)
+        .spawn(check)
+        .unwrap()
+        .join()
+        .unwrap();
+}

@@ -20,10 +20,13 @@ principal root of the product of the two masses, which has the wrong sign there.
   magnitude, the same as with a real part of `1e-40` on the former code.
 - All reference rows and 2,000 random points without two imaginary masses are
   bit-identical to the former code.
-- C0 is not affected: it takes the roots of the masses one by one. 60 triangles
+- C0 is not affected: the sign of its root of a product of masses does not
+  matter. 60 triangles
   with two or three imaginary masses agree with an independent integral.
 - Real squared masses of opposite sign also have a negative product. They keep
   the principal root and their values (`tests/box_limits.rs`).
+- Open: masses with a negative real part and a width, even `-1e-20 - i`, keep
+  the principal root, which can be the wrong one. Two equal ones still give NaN.
 
 ## `Float` boxes and triangles next to a mass shell (2026-12-23)
 

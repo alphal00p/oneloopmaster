@@ -615,8 +615,9 @@ parameters are runtime inputs, including
 | `PrecisionEvaluator` | Explicit Native or exact-expression interpreter | `Float` |
 
 `NativeEvaluator` requires `generated-evaluators` and owns reusable constants
-and a workspace. Its arithmetic runs
-in generated Rust. Binary64 dilogarithms call Symbolica's
+and a workspace. Its arithmetic runs in generated Rust, except for some D0
+points with two purely imaginary squared masses
+([NATIVE_BACKEND.md](NATIVE_BACKEND.md)). Binary64 dilogarithms call Symbolica's
 `transcendental::dilog_complex_f64` kernel directly (no callback lookup, no
 MPFR); `DoubleFloat` and `Float` use Symbolica's registered polylog callback, so
 first use can initialize Symbolica and the requested OneLOop backend. Rational

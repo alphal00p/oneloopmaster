@@ -558,7 +558,11 @@ the bits of their distance. `box_complex::kallen` and its copy in
 for a squared mass with a negative real part, they compute what they did: real
 masses of opposite sign have a negative product too, with the root at `+i`
 (`tests/box_limits.rs`). All other places of the crate take the roots of the
-masses one by one.
+masses one by one, or a root whose sign does not matter (C0).
+
+Not corrected: with a negative real part, however small, the principal root can
+still be the wrong one. Two masses `-1e-20 - i` give NaN on every route, and
+close ones lose bits, as before. Unstable particles have no such part.
 
 `generated_d0.rs` and `assets/evaluators/d0.bin` keep the old root: under the
 current Symbolica pin the generator's output changes nearly every family. Points
@@ -577,7 +581,10 @@ negative real axis, relatively; the margin covers an underflow in the asset):
 
 Everything that calls D0 passes one of the two. When both files are regenerated
 the switch can go; a unit test then fails to say so.
-`tests/d0_imaginary_masses.rs` checks every way to call D0.
+`tests/d0_imaginary_masses.rs` checks the ways to call D0 with the generated
+kernels, `tests/box_limits.rs` three boxes also without them. Boxes with two
+massless lines were right before; they pass the switch too and change by
+rounding only.
 
 ## Boxes with a pseudo-threshold triangle (`native/pseudo_triangle.rs`)
 
