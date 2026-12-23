@@ -4,6 +4,70 @@ This page preserves the September 8 development snapshot. See the
 [Symbolica main migration report](SYMBOLICA_3_MIGRATION.md) for the current
 dependency setup and validation.
 
+## `Float` boxes and triangles next to a mass shell (2026-12-23)
+
+`Float` tracks precision, so `m_k² - p_ik²` of a massless line `i` and a
+massive line `k` keeps one to three bits where `p_ik²` is a last bit away from
+`Re m_k²`. Its logarithm is large and cancels between groups of terms that
+round it differently (`box_finite_two_adjacent` for two adjacent massless
+lines): `D0(-9, -0.75, -2.25, 2 - 2^-126, -3, -1.25; 0, 0, 1, 2)` came out as
+1.2 instead of 0.11746 at 128 bits. The same bits are lost where `p_ik²` is
+exactly `Re m_k²` and the line has a small width:
+`D0(1.75, -1.25, -7, 3.25, -3, -5.5; 0, 1.75 - iw, 2.5, 3.25 - iw)` came out
+as 0.0104 + 8.25i instead of 4.3335 + 0.0871i at 113 bits for `w = 2^-112`,
+with 111 bits reported. Binary64 and DoubleFloat do not lose the first kind.
+They do lose the second and are not changed: with both widths at `2^-40` that
+box is 6e-5 off in binary64, at `2^-52` 6 % off; DoubleFloat is right to
+binary64's precision down to `2^-52` and 7 % off at `2^-112`. Evaluate such
+points in `Float`.
+
+- C0 and D0 points with a relative difference `0 < δ < 1/16`, `δ` formed from
+  the larger of the real offset and the width, are evaluated at the same
+  arguments with `2 log2(1/δ) + 16` more bits and rounded once
+  (`src/near_shell.rs`), on the native route and in the interpreter. The rule
+  looks at every pair of a massless and a massive line, legs and channels, so
+  it does not depend on the labelling or on the sector, and the smallest `δ`
+  decides. Points with no offset and no width, with `δ >= 1/16`, of A0, B0 and
+  dB0, and all fixed-precision types take the code they took.
+- A width may be far below the last bit of the real part. `δ` is supported
+  down to `2^-2112`, or to `2^-(bits + 2)` where that is smaller; a smaller
+  width is refused with an error (PRECISION.md).
+- A box whose massless line has all three partners at `p² = Re m²` exactly, two
+  or three of them with a width, took a wrong sheet in 3 to 5 % of the
+  evaluations, at any precision and any width. One of the invariants is
+  now moved off `Re m²` by `2^-8` of the last bit of the result, relative to
+  the width, and the precision raised to resolve it (`resolved_shell`). Partners
+  off their shells by much less than the widths are not covered and can lose
+  most of their bits, which the reported precision shows to within about 9 bits.
+- **Known wrong, not changed:** D0 with one massless line, complex masses and
+  the three massive lines in the region of an anomalous threshold: each pair is
+  below its threshold, but `Σ m_i² x_i² + Σ (m_i² + m_j² - p_ij²) x_i x_j` over
+  the three is negative somewhere at `x_i > 0`. With the invariants
+  `(10.984375, 14.90625, 4, 2.109375, 11.734375, 3.796875)` and the squared
+  masses `(3.109375 - i/16, 3.109375 - i/16, 4.40625, 0)` the box is
+  -2.1632 - 0.9282i and comes out as 2.5777 - 1.3169i in binary64, DoubleFloat
+  and `Float` at every precision, with all bits but at most one reported. It is a wrong branch,
+  not a loss of digits, and needs no shell nearby, so a comparison with a
+  higher precision does not show it. 14 of 79 random boxes of this region were wrong by about
+  twice their value, 12 of them among the 40 with a line on three shells.
+- Random points on a shell with widths of `2^-3` to `2^-360` (1,694 boxes and
+  316 triangles) and 963 evaluations of boxes with a line on three shells lose
+  no bit against a higher precision of the same formulas. Random boxes at
+  ordinary distances from a shell can still lose up to 71 bits where an
+  invariant is itself close to zero, and report up to 10 bits too many outside
+  the window, as before.
+- Of the 9,888 reference values of `tests/data` in `Float`, the 9,216 without a
+  near-shell pair are bit-identical to the former code.
+- A massless line with three partners exactly on shell and no width at all gives
+  NaN, as before.
+- dB0 has the same difference in its logarithm and is not changed. One last
+  bit off the shell it keeps about 10 bits (0.3 % off at 53 bits) and reports
+  10 to 15; at an offset of `2^-20` it loses 10 to 13 bits.
+- `tests/d0_near_shell_float.rs` compares nine boxes with values of a
+  one-dimensional integral and six boxes with a width with values of a
+  two-dimensional one, both computed without this crate, and the rest with a
+  higher working precision.
+
 ## Builds without GMP, MPFR and SymJIT: the `native` and `wasm` features (2026-12-03)
 
 pp_hj evaluates B0, C0 and D0 through `NativeEvaluator` in `f64`, `DoubleFloat`

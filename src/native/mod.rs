@@ -119,9 +119,10 @@ pub struct NativeEvaluator<T: NativeFloat> {
     /// the points next to a two-particle threshold or at a singularity that a
     /// light mass regulates ([`takes_double_double`]), built on first use.
     threshold_wide: Option<Box<NativeEvaluator<symbolica::domains::float::DoubleFloat>>>,
-    /// `Float` C0: the evaluators at raised precisions (bits) of the points
-    /// with small external invariants (`wide_c0_values`), built on first use.
-    wide_c0: Vec<(u32, Box<NativeEvaluator<T>>)>,
+    /// `Float` C0 and D0: the evaluators at raised precisions (bits) of the
+    /// C0 points with small external invariants (`wide_c0_values`) and of the
+    /// points next to a mass shell (`near_shell_values`), built on first use.
+    wide: Vec<(u32, Box<NativeEvaluator<T>>)>,
 }
 
 /// `Float` C0 at small external invariants (`NativeEvaluator::wide_c0_values`):
@@ -193,7 +194,7 @@ impl<T: NativeFloat> NativeEvaluator<T> {
             },
             small_momentum: true,
             threshold_wide: None,
-            wide_c0: Vec::new(),
+            wide: Vec::new(),
         })
     }
 
@@ -298,7 +299,8 @@ impl<T: NativeFloat> NativeEvaluator<T> {
     fn evaluate_point(&mut self, input: &[C<T>], output: &mut [C<T>]) {
         let threshold = self
             .threshold_values(input)
-            .or_else(|| self.wide_c0_values(input));
+            .or_else(|| self.wide_c0_values(input))
+            .or_else(|| self.near_shell_values(input));
         let input = if T::FIXED_BITS.is_some() {
             input
         } else {
@@ -342,7 +344,9 @@ impl<T: NativeFloat> NativeEvaluator<T> {
                 }
             }
             if changed {
-                let retry = self.family_values(&snapped);
+                let retry = self
+                    .near_shell_values(&snapped)
+                    .unwrap_or_else(|| self.family_values(&snapped));
                 if retry.iter().all(|z| z.re.is_finite() && z.im.is_finite()) {
                     values = retry;
                 }
@@ -480,28 +484,61 @@ impl<T: NativeFloat> NativeEvaluator<T> {
             u32::try_from((WIDE_LOSS_FACTOR * lost).ceil() as u64 + u64::from(WIDE_MARGIN_BITS))
                 .ok()?;
         let wide = bits.checked_add(extra)?.checked_next_multiple_of(64)?;
+        // The kernels alone: no pole selection and no repair at that precision.
+        round(
+            self.wide_evaluator(wide)?
+                .family_values(&widen(&point, wide)),
+        )
+    }
+
+    /// A `Float` C0 or D0 point with an invariant next to the shell of a
+    /// massive line it joins to a massless one (`crate::near_shell`): the
+    /// kernels' values with that many more bits, at the same arguments (but for
+    /// one invariant far below the last bit in `resolved_shell`), rounded
+    /// once. The result has fewer than the working precision's bits only where
+    /// the raised precision does not cover the loss either, and says so. A value
+    /// that is not finite is returned as it is: the kernels at the working
+    /// precision could only replace it by a wrong one. `None` for every other
+    /// point.
+    fn near_shell_values(&mut self, input: &[C<T>]) -> Option<[C<T>; 3]> {
+        if T::FIXED_BITS.is_some() {
+            return None;
+        }
+        use crate::near_shell::{lifted, raised_point, rounded};
+        let bits = self.bits;
+        let point = lifted(input, bits);
+        // The on-shell tolerance and the repair only move invariants of lines
+        // without a width, or onto zero, so they do not bring a new refusal.
+        let (wide, point) = raised_point(self.family, &point, bits)
+            .expect("the width was validated with the point")?;
+        let values = self.wide_evaluator(wide)?.family_values(&point);
+        Some(values.map(|z| rounded(&z, bits)))
+    }
+
+    /// The evaluator of this family at the raised precision `bits`, with this
+    /// evaluator's kernel settings, built on first use.
+    fn wide_evaluator(&mut self, bits: u32) -> Option<&NativeEvaluator<T>> {
         let index = match self
-            .wide_c0
+            .wide
             .iter()
-            .position(|(precision, _)| *precision == wide)
+            .position(|(precision, _)| *precision == bits)
         {
             Some(index) => index,
             None => {
                 let evaluator =
-                    NativeEvaluator::<T>::with_binary_precision(ScalarIntegral::C0, wide).ok()?;
-                self.wide_c0.push((wide, Box::new(evaluator)));
-                self.wide_c0.len() - 1
+                    NativeEvaluator::<T>::with_binary_precision(self.family, bits).ok()?;
+                self.wide.push((bits, Box::new(evaluator)));
+                self.wide.len() - 1
             }
         };
-        let evaluator = &mut self.wide_c0[index].1;
+        let evaluator = &mut self.wide[index].1;
         // The same kernels as this evaluator's (see the setters).
         evaluator.handwritten = self.handwritten;
         evaluator.massless_c0 = self.massless_c0;
         evaluator.gram_c0 = self.gram_c0;
         evaluator.negative_kallen_c0 = self.negative_kallen_c0;
         evaluator.small_momentum = self.small_momentum;
-        // The kernels alone: no pole selection and no repair at that precision.
-        round(evaluator.family_values(&widen(&point, wide)))
+        Some(evaluator)
     }
 
     /// The family's kernels for one point (no repair).
@@ -611,7 +648,8 @@ impl<T: NativeFloat> NativeEvaluator<T> {
     }
 
     fn validate_point(&self, input: &[C<T>]) -> Result<(), String> {
-        validate_point(self.family, input)
+        validate_point(self.family, input)?;
+        crate::near_shell::validate(self.family, input, self.bits)
     }
 }
 
