@@ -668,6 +668,42 @@ cover:
 - the Euclidean and the physical region;
 - all six pairs.
 
+## Four-mass boxes far above their masses
+
+`boxf4` and its chart take the roots of `a x² - b x + c`. Far above the masses
+one root is smaller than the other, by up to a factor of order `(s/m²)²` with
+one leg off shell. Both formulas (`box_four_masses_dns`,
+`box_four_masses_chart`) formed it as `(b ∓ sqrt(b² - 4ac))/(2a)` and lost that
+factor at every precision. `triangle::conditioned_negative_quadratic_roots` and
+the kernels' `quadratic_roots` take the smaller root from the product `c/a`
+instead, with the labels and hence the lips as before. The largest relative
+errors at the points of `tests/d0_four_mass_high_energy.rs` (four equal masses,
+an invariant below zero; all of them take the chart):
+
+| `s/m²` | 1e3 | 1e4 | 1e5 | 1e8 | 1e10 | 1e12 | 1e15 | after, all |
+|---|---|---|---|---|---|---|---|---|
+| one leg off shell, binary64 | 9e-12 | 3e-11 | 6e-17 | 7e-17 | 5e-15 | 3e-11 | 5e-5 | 2e-15 |
+| the same, `DoubleFloat` | 1e-27 | 2e-27 | 7e-25 | 1e-18 | 5e-15 | 3e-11 | 5e-5 | 4e-31 |
+| four legs of about `2e-4 s`, binary64 | 4e-13 | 5e-10 | 5e-11 | 4e-11 | 6e-11 | | | 1e-15 |
+| the same, `DoubleFloat` | 3e-29 | 3e-26 | 2e-27 | 8e-27 | 7e-27 | | | 2e-31 |
+
+With one leg off shell binary64 takes the double-double kernels from
+`s = 2^16 m²` on (`native::light_mass_regulated`): right to rounding up to 1e9,
+and off again above, where double-double had lost its additional digits too.
+The interpreted expression at a fixed number of bits lost as many units and has
+the fix as well. `generated_d0.rs` and `assets/evaluators/d0.bin` were not
+regenerated, for the reason given above: `set_handwritten(false)`,
+`EvaluationBackend::SymJit` and native `Float` keep the direct root until the
+next full regeneration.
+
+The contour box, which runs when all four legs or both channels are
+nonnegative, is not changed. It loses about `s t/(m² |M - s - t|)`, one power
+of `s/m²`: at `s/m² = 1e8` up to 2e6 units in the kernels and 2e8 in the
+expression at 106 bits. Two other places form a small root directly and lose
+one power of `s/m²` as well: C0 with one massive line
+(`triangle_finite_one_mass`, up to 4e6 units of `DoubleFloat` at 1e8) and B0 at
+order epsilon (`epsilon.rs`, up to 1e7 units of binary64 at 1e8).
+
 ## Numeric domains
 
 The generated functions are generic over `NativeFloat`, implemented for `f64`,

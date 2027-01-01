@@ -106,7 +106,7 @@ fn box_four_masses_dns(p: [&Atom; 6], m: [&Atom; 4]) -> Atom {
     let a = &k34 / &r24 + &r13 * &k12 - &k14 * &r13 / &r24 - &k23;
     let b = &d13 * &d24 + &k12 * &k34 - &k14 * &k23;
     let c = &k12 / &r13 + &r24 * &k34 - &k14 * &r24 / &r13 - &k23;
-    let (x1, x2) = negative_quadratic_roots(&a, &b, &c);
+    let (x1, x2) = conditioned_negative_quadratic_roots(&a, &b, &c);
     // Real roots inherit their lips from OneLOop's p -> p(1 + i eps); its
     // explicit sign applies only when that first-order shift vanishes.
     let dk = |p: &Atom, i: usize, j: usize| -p / (&roots[i] * &roots[j]);
@@ -194,7 +194,7 @@ fn box_four_masses_chart(p: [&Atom; 6], m: [&Atom; 4], k: [&Atom; 6]) -> Atom {
     let a = &k34 / &r24 + &r13 * &k12 - &k14 * &r13 / &r24 - &k23;
     let b = &d13 * &d24 + &k12 * &k34 - &k14 * &k23;
     let c = &k12 / &r13 + &r24 * &k34 - &k14 * &r24 / &r13 - &k23;
-    let (x1, x2) = negative_quadratic_roots(&a, &b, &c);
+    let (x1, x2) = conditioned_negative_quadratic_roots(&a, &b, &c);
     // First-order velocities of p -> p (1 + i eps) with p23 static.
     let dk = |p: &Atom, i: usize, j: usize| -p / (&roots[i] * &roots[j]);
     let [dr13, dd13, weight] = r_function_velocity(&k13, &r13, &d13, &dk(p[4], 0, 2));
