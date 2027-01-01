@@ -11,6 +11,40 @@ pub(crate) fn negative_quadratic_roots(a: &Atom, b: &Atom, c: &Atom) -> (Atom, A
     )
 }
 
+/// The roots `(b + d)/(2a)` and `(b - d)/(2a)` of `a x² - b x + c`, with the
+/// labels of [negative_quadratic_roots] and `d` the lower-lip square root of
+/// `b² - 4ac`: the one of larger magnitude directly and the other from
+/// Vieta's product `c/a`. For boxf4, where `b²` exceeds `4ac` by up to a factor
+/// of order `(s/m²)²` far above the masses: the direct `b - d` loses it.
+///
+/// Where `b + d` and `b - d` have the same magnitude nothing cancels, and
+/// both roots keep the direct form: a double root (`d = 0`) stays one value,
+/// a conjugate pair stays exactly conjugate, and `b = c = 0` gives zeros. At
+/// `c = 0` alone the small root is exactly zero.
+pub(crate) fn conditioned_negative_quadratic_roots(a: &Atom, b: &Atom, c: &Atom) -> (Atom, Atom) {
+    let args = [a, b, c];
+    (
+        helper_call("conditioned_root_1", &args),
+        helper_call("conditioned_root_2", &args),
+    )
+}
+
+fn conditioned_negative_quadratic_roots_body(a: &Atom, b: &Atom, c: &Atom) -> (Atom, Atom) {
+    let discriminant = physical_sqrt(&(b * b - Atom::num(4) * a * c));
+    let plus = b + &discriminant;
+    let minus = b - discriminant;
+    let size = |value: &Atom| Symbol::ABS.call((value,));
+    let size_difference = grouped(&(size(&plus) - size(&minus)));
+    let minus_larger = &size_difference - size(&size_difference);
+    let plus_larger = &size_difference + size(&size_difference);
+    let two_a = Atom::num(2) * a;
+    let two_c = Atom::num(2) * c;
+    (
+        if_nonzero_else(&minus_larger, &two_c / &minus, &plus / &two_a),
+        if_nonzero_else(&plus_larger, &two_c / &plus, &minus / &two_a),
+    )
+}
+
 /// Labelled roots `(-b + d)/(2a)` and `(-b - d)/(2a)` of `a x² + b x + c`,
 /// where `d² = b² - 4ac`.
 ///
@@ -1434,6 +1468,8 @@ pub(crate) fn register_helpers(map: &mut FunctionMap) {
     let x = symbols.map(Symbol::to_atom);
     let (of_root, of_difference) = r_function_of_body(&x[0], &x[1], &x[2], &x[3], &x[4]);
     let (root_1, root_2) = ordered_negative_quadratic_roots_body(&x[0], &x[1], &x[2], &x[3]);
+    let (conditioned_1, conditioned_2) =
+        conditioned_negative_quadratic_roots_body(&x[0], &x[1], &x[2]);
     let (offset_1, offset_2) = ordered_root_offsets_body(&x[0], &x[1], &x[2], &x[3], &x[4]);
     let definitions = [
         ("rfun_of_root", 5, of_root),
@@ -1448,6 +1484,8 @@ pub(crate) fn register_helpers(map: &mut FunctionMap) {
             6,
             r_function_ratio_gap_body(&x[0], &x[1], &x[2], &x[3], &x[4], &x[5]),
         ),
+        ("conditioned_root_1", 3, conditioned_1),
+        ("conditioned_root_2", 3, conditioned_2),
         ("ordered_root_1", 4, root_1),
         ("ordered_root_2", 4, root_2),
         ("ordered_root_offset_1", 5, offset_1),

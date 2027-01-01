@@ -97,6 +97,27 @@ fn chart_pair<T: BoxReal>(
     }
 }
 
+/// `triangle::conditioned_negative_quadratic_roots`: the roots `(b + d)/(2a)`
+/// and `(b - d)/(2a)` of `a x² - b x + c` (`d² = b² - 4ac`) with these labels,
+/// the one of larger magnitude directly and the other from Vieta's product
+/// `c/a`; both directly where the magnitudes agree (a double root, a conjugate
+/// pair).
+#[inline]
+fn quadratic_roots<T: BoxReal>(a: Z<T>, b: Z<T>, c: Z<T>, discriminant: Z<T>) -> (Z<T>, Z<T>) {
+    let plus = b + discriminant;
+    let minus = b - discriminant;
+    let size = |z: Z<T>| <T as NativeFloat>::hypot(&z.re, &z.im);
+    let size_difference = size(plus) - size(minus);
+    let two_a = r(2.0) * a;
+    if negative(size_difference) {
+        (dv(r(2.0) * c, minus), dv(minus, two_a))
+    } else if !size_difference.is_fully_zero() {
+        (dv(plus, two_a), dv(r(2.0) * c, plus))
+    } else {
+        (dv(plus, two_a), dv(minus, two_a))
+    }
+}
+
 /// `box_four_masses_dns` (OneLOop boxf4, Denner-Nierste-Scharf) as it stands,
 /// for complex masses and for real masses without an invariant at or below its
 /// pseudo-threshold.
@@ -122,9 +143,7 @@ fn four_masses_dns<T: BoxReal>(p: [Z<T>; 6], m: [Z<T>; 4], k: &Constants<T>) -> 
     let b = d13 * d24 + k12 * k34 - k14 * k23;
     let c = dv(k12, r13) + r24 * k34 - dv(k14 * r24, r13) - k23;
     let discriminant = physical_sqrt(&(b * b - r(4.0) * a * c));
-    let two_a = r(2.0) * a;
-    let x1 = dv(b + discriminant, two_a);
-    let x2 = dv(b - discriminant, two_a);
+    let (x1, x2) = quadratic_roots(a, b, c, discriminant);
     let base = (k23 - r13 * k12 - r24 * k34 + r13 * r24 * k14).re * a.re;
     let sign = |x: T| if negative(x) { -1 } else { 1 };
     // Real roots inherit their lips from OneLOop's p -> p(1 + i eps); its
@@ -220,9 +239,7 @@ fn four_masses_chart<T: BoxReal>(p: [Z<T>; 6], m: [Z<T>; 4], roots: [Z<T>; 4], k
     let c = dv(k12, r13) + r24 * k34 - dv(k14 * r24, r13) - k23;
     let square = b * b - r(4.0) * a * c;
     let discriminant = physical_sqrt(&square);
-    let two_a = r(2.0) * a;
-    let x1 = dv(b + discriminant, two_a);
-    let x2 = dv(b - discriminant, two_a);
+    let (x1, x2) = quadratic_roots(a, b, c, discriminant);
     // First-order velocities of p -> p (1 + i eps) with p23 static, needed
     // for real roots and for a real R.
     let dk = |momentum: Z<T>, i: usize, j: usize| -dv(momentum, roots[i] * roots[j]);
@@ -490,5 +507,96 @@ pub(super) fn d0<T: BoxReal>(a: &[Z<T>], k: &Constants<T>) -> Option<Z<T>> {
             (finite && supported_kinematics(p)).then(|| boxc(p, m, k))
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::triangle::conditioned_negative_quadratic_roots;
+    use symbolica::atom::{Atom, AtomCore};
+    use symbolica::domains::float::{Complex, Float, RealLike};
+
+    /// The kernels' roots of `a x² - b x + c` and the expression's, against the
+    /// expression at 300 bits: labels, a cancelling root of either sign of `b`,
+    /// a double root, a conjugate pair, complex coefficients and exact zeros.
+    #[test]
+    fn quadratic_roots_keep_their_labels_and_digits() {
+        let z = |re: f64, im: f64| Z::<f64>::new(re, im);
+        let names = ["a", "b", "c"]
+            .map(|name| symbolica::symbol!(format!("handwritten_roots_{name}")).to_atom());
+        let roots = conditioned_negative_quadratic_roots(&names[0], &names[1], &names[2]);
+        let mut map = crate::definitions::FunctionMap::new();
+        crate::sheet_exact::register(&mut map);
+        crate::triangle::register_helpers(&mut map);
+        let evaluator = Atom::evaluator_multiple(&[roots.0.as_view(), roots.1.as_view()], &names)
+            .function_map(map.into())
+            .direct_translation(true)
+            .build()
+            .unwrap();
+        let mut binary64 = evaluator
+            .clone()
+            .map_coeff(&|v| Complex::new(v.re.to_f64(), v.im.to_f64()));
+        let bits = 300;
+        let mut precise = evaluator.map_coeff_with_prec(
+            &|v| {
+                Complex::new(
+                    v.re.to_multi_prec_float(bits),
+                    v.im.to_multi_prec_float(bits),
+                )
+            },
+            bits,
+        );
+        let kernel = |[a, b, c]: [Z<f64>; 3]| {
+            let discriminant = physical_sqrt(&(b * b - r(4.0) * a * c));
+            quadratic_roots(a, b, c, discriminant)
+        };
+        // [a, b, c] and the magnitudes' order: x1 larger, equal, x2 larger.
+        for (point, order) in [
+            ([z(1.0, 0.0), z(1e9, 0.0), z(3.0, 0.0)], 1),
+            ([z(1.0, 0.0), z(-1e9, 0.0), z(3.0, 0.0)], -1),
+            ([z(-2.0, 0.0), z(1e9, 0.0), z(3.0, 0.0)], 1),
+            ([z(1e-9, 0.0), z(-0.7, 0.0), z(-1e-9, 0.0)], -1),
+            ([z(0.3, 0.1), z(1e8, 2e7), z(0.7, -0.4)], 1),
+            ([z(0.3, 0.1), z(-1e8, 2e7), z(0.7, -0.4)], -1),
+            ([z(2.0, 0.0), z(-6.0, 0.0), z(4.5, 0.0)], 0),
+            ([z(3.0, 0.0), z(1.7, 0.0), z(2.1, 0.0)], 0),
+            ([z(1.3, 0.0), z(0.0, 0.0), z(-0.4, 0.0)], 0),
+            ([z(1.3, 0.0), z(0.9, 0.0), z(0.0, 0.0)], 1),
+            ([z(1.3, 0.0), z(-0.9, 0.0), z(0.0, 0.0)], -1),
+            ([z(1.3, 0.0), z(0.0, 0.0), z(0.0, 0.0)], 0),
+        ] {
+            let (x1, x2) = kernel(point);
+            let mut expression = [Complex::new(f64::NAN, f64::NAN); 2];
+            binary64.evaluate(&point.map(|v| v.c()), &mut expression);
+            let input = point
+                .map(|v| Complex::new(Float::with_val(bits, v.re), Float::with_val(bits, v.im)));
+            let mut exact = [(); 2].map(|_| Complex::new(Float::new(bits), Float::new(bits)));
+            precise.evaluate(&input, &mut exact);
+            for ((x, y), e) in [x1, x2].into_iter().zip(expression).zip(&exact) {
+                let e = z(e.re.to_f64(), e.im.to_f64());
+                let bound = 4e-15 * f64::hypot(e.re, e.im);
+                for value in [x, Z::of(y)] {
+                    let error = f64::hypot(value.re - e.re, value.im - e.im);
+                    assert!(error <= bound, "{point:?}: {value:?} for {e:?}");
+                }
+            }
+            let size = |x: Z<f64>| f64::hypot(x.re, x.im);
+            let found = size(x1).partial_cmp(&size(x2)).unwrap() as i32;
+            assert_eq!(found, order, "{point:?}: {x1:?} {x2:?}");
+            // A double root is one value, real coefficients with b² < 4ac give
+            // an exactly conjugate pair.
+            if point.iter().all(|v| v.im == 0.0) {
+                let discriminant = point[1].re * point[1].re - 4.0 * point[0].re * point[2].re;
+                if discriminant <= 0.0 {
+                    assert!(
+                        x1.re == x2.re && x1.im == -x2.im,
+                        "{point:?}: {x1:?} {x2:?}"
+                    );
+                } else {
+                    assert!(x1.im == 0.0 && x2.im == 0.0, "{point:?}: {x1:?} {x2:?}");
+                }
+            }
+        }
     }
 }
